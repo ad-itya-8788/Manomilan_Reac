@@ -12,6 +12,15 @@ class User extends Authenticatable
     use HasFactory, Notifiable;
 
     /**
+     * Per-instance memo for module permission checks. The API permission
+     * middleware checks the same module/permission pair more than once per
+     * request; without this each check issues an EXISTS query.
+     *
+     * @var array<string, bool>
+     */
+    private array $modulePermissionCache = [];
+
+    /**
      * The attributes that are mass assignable.
      *
      * @var array<int, string>
@@ -75,7 +84,12 @@ class User extends Authenticatable
             return false;
         }
 
-        return ModulePermission::query()
+        $cacheKey = $moduleKey.'|'.$permission;
+        if (array_key_exists($cacheKey, $this->modulePermissionCache)) {
+            return $this->modulePermissionCache[$cacheKey];
+        }
+
+        return $this->modulePermissionCache[$cacheKey] = ModulePermission::query()
             ->where('role_id', $this->role_id)
             ->whereHas('role', fn ($query) => $query->where('is_active', true))
             ->whereHas('module', fn ($query) => $query

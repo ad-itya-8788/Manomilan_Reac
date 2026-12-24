@@ -7,10 +7,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\DB;
 use App\PaymentScreenshot;
 use App\Http\Controllers\Controller;
+use App\Support\SchemaState;
 
 class Profile extends Model
 {
@@ -36,7 +36,7 @@ class Profile extends Model
                 'document_verifications' => \App\DocumentVerification::class,
                 'melava_pending_registrations' => \App\MelavaPendingRegistration::class,
             ] as $table => $modelClass) {
-                if (Schema::hasTable($table) && Schema::hasColumn($table, 'profile_id')) {
+                if (SchemaState::hasTable($table) && SchemaState::hasColumn($table, 'profile_id')) {
                     $modelClass::query()
                         ->where('profile_id', $profileId)
                         ->chunkById(100, function ($records): void {
@@ -47,7 +47,7 @@ class Profile extends Model
                 }
             }
 
-            if (Schema::hasTable('users') && Schema::hasColumn('users', 'profile_id')) {
+            if (SchemaState::hasTable('users') && SchemaState::hasColumn('users', 'profile_id')) {
                 \App\Models\User::query()
                     ->where('profile_id', $profileId)
                     ->chunkById(100, function ($users): void {
@@ -61,9 +61,9 @@ class Profile extends Model
 
         static::created(function (self $profile): void {
             $table = $profile->getTable();
-            $column = Schema::hasColumn($table, 'reg_id')
+            $column = SchemaState::hasColumn($table, 'reg_id')
                 ? 'reg_id'
-                : (Schema::hasColumn($table, 'registration_number') ? 'registration_number' : null);
+                : (SchemaState::hasColumn($table, 'registration_number') ? 'registration_number' : null);
 
             if ($column === null || filled($profile->getAttribute($column))) {
                 return;
@@ -75,7 +75,7 @@ class Profile extends Model
 
             if (
                 $column === 'registration_number'
-                && Schema::hasColumn($table, 'profile_id')
+                && SchemaState::hasColumn($table, 'profile_id')
                 && ! filled($profile->profile_id)
             ) {
                 $updates['profile_id'] = $registrationNumber;
@@ -91,7 +91,7 @@ class Profile extends Model
         });
 
         static::saving(function (self $profile): void {
-            if (! Schema::hasColumn($profile->getTable(), 'serial_no')) {
+            if (! SchemaState::hasColumn($profile->getTable(), 'serial_no')) {
                 return;
             }
 
@@ -1018,9 +1018,15 @@ class Profile extends Model
             $percentage = 100;
         }
 
-        if (Schema::hasColumn($this->getTable(), 'profile_completion')) {
+        if (SchemaState::hasColumn($this->getTable(), 'profile_completion')) {
             $this->profile_completion = $percentage;
-            $this->save();
+
+            // Only persist when the score actually changed. This keeps the
+            // completion calculation a read-only operation on repeat views
+            // instead of an update (and updated_at bump) on every request.
+            if ($this->isDirty('profile_completion')) {
+                $this->save();
+            }
         }
 
         return $percentage;

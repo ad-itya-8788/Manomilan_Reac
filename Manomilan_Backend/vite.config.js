@@ -1,11 +1,13 @@
-import { defineConfig } from 'vite';
-import laravel from 'laravel-vite-plugin';
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
 
 export default defineConfig({
-    plugins: [
-        laravel({
-            input: ['resources/css/app.css', 'resources/js/app.js'],
-            refresh: true,
-        }),
-    ],
+  plugins: [react()],
+  base: "/build/",
+  publicDir: false,
+  build: {
+    outDir: "public/build",
+    manifest: "manifest.json",
+    rolldownOptions: { input: "resources/js/manomilan/inertia.jsx" },
+  },
 });

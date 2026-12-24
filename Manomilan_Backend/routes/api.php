@@ -31,7 +31,7 @@ use App\Http\Controllers\Api\SuccessStoryController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-require __DIR__.'/../app/Chat/Routes/api.php';
+require __DIR__.'/mobile.php';
 
 Route::post('/login', [LoginController::class, 'login'])->middleware('throttle:5,1');
 
@@ -61,6 +61,7 @@ Route::get('/success-stories/{id}', [
 ])->whereNumber('id');
 
 Route::get('/auth/status', fn () => response()->noContent())
+    ->withoutMiddleware(\App\Http\Middleware\DatabaseTransaction::class)
     ->middleware('auth.api-token');
 
 Route::middleware(['auth.api-token', 'rbac.api', 'audit.api', 'record.editor-names'])->group(function () {

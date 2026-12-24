@@ -1,0 +1,8 @@
+import React, { useState } from 'react';
+import { router } from 'expo-router';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { Linking } from 'react-native';
+import { api } from '../src/core/api';
+import { useSession } from '../src/core/session';
+import { Button, Card, Failure, Field, Label, Logo, Screen } from '../src/ui';
+export default function Login() { const [username, setUsername] = useState(''); const [password, setPassword] = useState(''); const { signIn } = useSession(); const config = useQuery({ queryKey: ['capabilities'], queryFn: () => api('capabilities') }); const mutation = useMutation({ mutationFn: async () => signIn(await api('login', 'POST', { username: username.trim(), password })) }); return <Screen><Logo/><Label size={34} bold>A new chapter starts here.</Label><Label muted>Sign in with your existing Manomil account.</Label><Card><Field label="Mobile number or email" value={username} onChangeText={setUsername} autoComplete="username"/><Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password"/>{mutation.error && <Failure error={mutation.error}/>}<Button title={mutation.isPending ? 'Signing in…' : 'Login'} disabled={mutation.isPending || !username || !password} onPress={() => mutation.mutate()}/></Card><Button secondary title="Create an account" onPress={() => router.push('/register')}/><Label muted>Forgot your password? Account recovery is handled by the Manomil administrator.</Label>{config.data?.data.support_email && <Button secondary title="Contact support" onPress={() => void Linking.openURL(`mailto:${config.data.data.support_email}`)}/>}</Screen>; }

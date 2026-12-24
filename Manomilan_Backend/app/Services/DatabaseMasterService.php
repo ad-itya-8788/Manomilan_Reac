@@ -369,16 +369,22 @@ class DatabaseMasterService
 
     public function listTables(): array
     {
-        $tables = collect(Schema::getTableListing())
-            ->sort()
-            ->values()
-            ->map(function (string $table): array {
-                $columns = Schema::getColumnListing($table);
+        $database = DB::connection()->getDatabaseName();
+        $columns = DB::table('information_schema.columns')
+            ->where('table_schema', $database)
+            ->orderBy('ordinal_position')
+            ->get(['table_name', 'column_name'])
+            ->groupBy('table_name')
+            ->map(fn ($rows) => $rows->pluck('column_name')->all());
+
+        $tables = collect($this->tableNames())
+            ->map(function (string $table) use ($columns): array {
+                $tableColumns = $columns[$table] ?? [];
 
                 return [
                     'name' => $table,
-                    'column_count' => count($columns),
-                    'columns' => $columns,
+                    'column_count' => count($tableColumns),
+                    'columns' => $tableColumns,
                 ];
             })
             ->all();
@@ -386,10 +392,30 @@ class DatabaseMasterService
         return ['tables' => $tables];
     }
 
+    /**
+     * Table names belonging to the connection's own schema, sorted.
+     *
+     * Schema::getTableListing() returns every table in information_schema
+     * (all databases) with the schema name prepended on MySQL, which made the
+     * Database Master list other applications' tables and reject every table
+     * name it displayed.
+     *
+     * @return array<int, string>
+     */
+    private function tableNames(): array
+    {
+        return DB::table('information_schema.tables')
+            ->where('table_schema', DB::connection()->getDatabaseName())
+            ->whereIn('table_type', ['BASE TABLE', 'VIEW'])
+            ->orderBy('table_name')
+            ->pluck('table_name')
+            ->all();
+    }
+
     public function browseTable(string $table, ?string $term, int $perPage): array
     {
         $table = trim($table);
-        if ($table === '' || ! in_array($table, Schema::getTableListing(), true)) {
+        if ($table === '' || ! in_array($table, $this->tableNames(), true)) {
             throw ValidationException::withMessages([
                 'table' => 'Unknown database table.',
             ]);
@@ -1103,7 +1129,7 @@ class DatabaseMasterService
 
     private function assertTableWritable(string $table, string $primaryKey): void
     {
-        if (! in_array($table, Schema::getTableListing(), true)) {
+        if (! in_array($table, $this->tableNames(), true)) {
             throw ValidationException::withMessages([
                 'table' => 'Unknown database table.',
             ]);

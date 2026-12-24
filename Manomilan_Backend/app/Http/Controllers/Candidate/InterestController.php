@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Candidate;
 use App\Http\Requests\Candidate\RespondInterestRequest;
 use App\Http\Requests\Candidate\SendInterestRequest;
 use App\Profile;
+use App\Support\SchemaState;
 use App\UserInterest;
 use Illuminate\Http\Request;
 use Throwable;
@@ -24,7 +25,7 @@ class InterestController extends CandidateController
                 'per_page' => ['nullable', 'integer', 'min:5', 'max:50'],
             ]);
 
-            $query = UserInterest::with(['user.profile', 'profile'])
+            $query = UserInterest::with($this->interestRelations('received'))
                 ->where('profile_id', $me->id);
             $this->applyStatus($query, $filters['status'] ?? null);
 
@@ -72,7 +73,7 @@ class InterestController extends CandidateController
                 'per_page' => ['nullable', 'integer', 'min:5', 'max:50'],
             ]);
 
-            $query = UserInterest::with('profile')
+            $query = UserInterest::with($this->interestRelations('sent'))
                 ->where('user_id', $user->id);
 
             if (! empty($filters['q'])) {
@@ -277,20 +278,55 @@ class InterestController extends CandidateController
         $query->whereRaw('LOWER(status) = ?', [strtolower($status)]);
     }
 
+    private function interestRelations(string $direction): array
+    {
+        $base = $direction === 'received' ? 'user.profile' : 'profile';
+
+        $relations = $direction === 'received'
+            ? [$base, 'profile']
+            : [$base];
+
+        // Presenting a single public profile needs these relations; eager load
+        // them for the whole page instead of one set of queries per card.
+        foreach (['educations', 'employments', 'religionDetails', 'familyDetails'] as $relation) {
+            $relations[] = $base.'.'.$relation;
+        }
+
+        // Public profile presentation reads the latest Melava registration's
+        // candidate photos. Eager load one row per profile when available so a
+        // page of interests does not issue a query per card.
+        if (SchemaState::hasColumn('profile_melava_registrations', 'candidate_photos')) {
+            $relations[$base.'.profileMelavaRegistrations'] = fn ($query) => $query->latest('id')->limit(1);
+        }
+
+        return $relations;
+    }
+
     private function counts(Profile $me, ?int $userId = null): array
     {
-        $received = UserInterest::where('profile_id', $me->id);
-        $sent = UserInterest::where('user_id', $userId ?? $me->user_id);
+        $received = UserInterest::where('profile_id', $me->id)
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw("SUM(CASE WHEN LOWER(status) = 'pending' THEN 1 ELSE 0 END) as pending")
+            ->selectRaw("SUM(CASE WHEN LOWER(status) = 'accepted' THEN 1 ELSE 0 END) as accepted")
+            ->selectRaw("SUM(CASE WHEN LOWER(status) = 'rejected' THEN 1 ELSE 0 END) as declined")
+            ->first();
+
+        $sent = UserInterest::where('user_id', $userId ?? $me->user_id)
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw("SUM(CASE WHEN LOWER(status) = 'pending' THEN 1 ELSE 0 END) as pending")
+            ->selectRaw("SUM(CASE WHEN LOWER(status) = 'accepted' THEN 1 ELSE 0 END) as accepted")
+            ->selectRaw("SUM(CASE WHEN LOWER(status) = 'rejected' THEN 1 ELSE 0 END) as declined")
+            ->first();
 
         return [
-            'received' => (clone $received)->count(),
-            'received_pending' => (clone $received)->whereRaw('LOWER(status) = ?', ['pending'])->count(),
-            'received_accepted' => (clone $received)->whereRaw('LOWER(status) = ?', ['accepted'])->count(),
-            'received_declined' => (clone $received)->whereRaw('LOWER(status) = ?', ['rejected'])->count(),
-            'sent' => (clone $sent)->count(),
-            'sent_pending' => (clone $sent)->whereRaw('LOWER(status) = ?', ['pending'])->count(),
-            'sent_accepted' => (clone $sent)->whereRaw('LOWER(status) = ?', ['accepted'])->count(),
-            'sent_declined' => (clone $sent)->whereRaw('LOWER(status) = ?', ['rejected'])->count(),
+            'received' => (int) ($received->total ?? 0),
+            'received_pending' => (int) ($received->pending ?? 0),
+            'received_accepted' => (int) ($received->accepted ?? 0),
+            'received_declined' => (int) ($received->declined ?? 0),
+            'sent' => (int) ($sent->total ?? 0),
+            'sent_pending' => (int) ($sent->pending ?? 0),
+            'sent_accepted' => (int) ($sent->accepted ?? 0),
+            'sent_declined' => (int) ($sent->declined ?? 0),
         ];
     }
 }

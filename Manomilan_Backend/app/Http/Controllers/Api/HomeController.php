@@ -7,9 +7,10 @@ use App\ProfileVisitor;
 use App\UserInterest;
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\SchemaState;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Http\Request;
 use Throwable;
 
@@ -25,6 +26,16 @@ class HomeController extends Controller
 
         try {
             if ($user->isAdmin()) {
+                $cacheKey = 'admin-dashboard-overview:'.md5(implode('|', [
+                    (string) $request->input('period', 'all'),
+                    (string) $request->input('from', ''),
+                    (string) $request->input('to', ''),
+                ]));
+                $cachedDashboard = $request->boolean('fresh') ? null : Cache::get($cacheKey);
+                if (is_array($cachedDashboard)) {
+                    return response()->json($cachedDashboard);
+                }
+
                 $from = null;
                 $to = null;
                 if ($request->input('period') === 'today') {
@@ -61,29 +72,6 @@ class HomeController extends Controller
                 $dated($datedUserQuery);
                 $dated($datedCampaignQuery);
                 $dated($datedRegistrationQuery);
-                $trendStart = now()->subDays(6)->startOfDay();
-                $trendEnd = now()->startOfDay()->addDay();
-                $userTrendCounts = User::where('created_at', '>=', $trendStart)
-                    ->where('created_at', '<', $trendEnd)
-                    ->selectRaw('DATE(created_at) as trend_date, COUNT(*) as total')
-                    ->groupBy('trend_date')
-                    ->pluck('total', 'trend_date');
-                $profileTrendCounts = Profile::where('status', 'active')
-                    ->where('created_at', '>=', $trendStart)
-                    ->where('created_at', '<', $trendEnd)
-                    ->selectRaw('DATE(created_at) as trend_date, COUNT(*) as total')
-                    ->groupBy('trend_date')
-                    ->pluck('total', 'trend_date');
-                $trendLabels = [];
-                $trendUsers = [];
-                $trendProfiles = [];
-                for ($offset = 6; $offset >= 0; $offset--) {
-                    $day = $trendStart->copy()->addDays($offset);
-                    $date = $day->toDateString();
-                    $trendLabels[] = $day->format('M d');
-                    $trendUsers[] = (int) ($userTrendCounts[$date] ?? 0);
-                    $trendProfiles[] = (int) ($profileTrendCounts[$date] ?? 0);
-                }
                 $recentProfiles = Profile::where('status', 'active')
                     ->whereBetween('created_at', [now()->subDays(10), now()])
                     ->orderByDesc('created_at')
@@ -174,7 +162,7 @@ class HomeController extends Controller
                     ->selectRaw('SUM(CASE WHEN payment_verified = 1 THEN 1 ELSE 0 END) as verified')
                     ->first();
 
-                return response()->json([
+                $payload = [
                     'success' => true,
                     'data' => [
                         'role' => 'admin',
@@ -190,12 +178,13 @@ class HomeController extends Controller
                         'pending_melava_payments' => (int) ($registrationStats->pending ?? 0),
                         'verified_melava_payments' => (int) ($registrationStats->verified ?? 0),
                         'upcoming_melava_events' => $upcomingEvents,
-                        'trend_labels' => $trendLabels,
-                        'trend_users' => $trendUsers,
-                        'trend_profiles' => $trendProfiles,
                         'recent_profiles' => $recentProfiles,
                     ],
-                ]);
+                ];
+
+                Cache::put($cacheKey, $payload, now()->addSeconds(45));
+
+                return response()->json($payload);
             }
 
             $profile = $user->profile_id ? Profile::find($user->profile_id) : null;
@@ -238,6 +227,21 @@ class HomeController extends Controller
             return response()->json(['success' => false, 'message' => 'Administrator access is required.'], 403);
         }
 
+        $cacheKey = 'admin-reports:'.md5(implode('|', [
+            (string) ($data['period'] ?? 'all'),
+            (string) ($data['from'] ?? ''),
+            (string) ($data['to'] ?? ''),
+            (string) ($data['gender'] ?? 'all'),
+            (string) ($data['status'] ?? 'all'),
+            (string) ($data['source'] ?? ''),
+        ]));
+        if (! $request->boolean('fresh')) {
+            $cachedReport = Cache::get($cacheKey);
+            if (is_array($cachedReport)) {
+                return response()->json($cachedReport);
+            }
+        }
+
         try {
             $period = $data['period'] ?? 'all';
             $now = now();
@@ -274,7 +278,7 @@ class HomeController extends Controller
             }
 
             $profiles = clone $profilesForSourceOptions;
-            if (! empty($data['source']) && Schema::hasColumn('profiles', 'source_of_information')) {
+            if (! empty($data['source']) && SchemaState::hasColumn('profiles', 'source_of_information')) {
                 $profiles->where('source_of_information', $data['source']);
             }
             $gender = $data['gender'] ?? 'all';
@@ -310,7 +314,7 @@ class HomeController extends Controller
             $registrations = DB::table('profile_melava_registrations');
             $applyDates($registrations);
             $registrations->whereIn('profile_id', (clone $profiles)->select('id'));
-            $bookletPaymentAvailable = Schema::hasColumn('profile_melava_registrations', 'booklet_payment_verified');
+            $bookletPaymentAvailable = SchemaState::hasColumn('profile_melava_registrations', 'booklet_payment_verified');
             $registrationStatsQuery = (clone $registrations)
                 ->selectRaw('COUNT(*) as total')
                 ->selectRaw('SUM(CASE WHEN payment_verified = 1 THEN 1 ELSE 0 END) as verified')
@@ -344,8 +348,8 @@ class HomeController extends Controller
             $applyDates($melavaEventDetails, 'campaign.created_at');
             $melavaEventDetails = $melavaEventDetails->orderByDesc('registrations')->limit(10)->get();
 
-            $hasWorkshopEvents = Schema::hasTable('workshop_events');
-            $hasWorkshopRegistrations = Schema::hasTable('workshop_registrations');
+            $hasWorkshopEvents = SchemaState::hasTable('workshop_events');
+            $hasWorkshopRegistrations = SchemaState::hasTable('workshop_registrations');
             $workshopEvents = $hasWorkshopEvents ? DB::table('workshop_events') : null;
             if ($workshopEvents) {
                 $applyDates($workshopEvents);
@@ -355,7 +359,7 @@ class HomeController extends Controller
                 : null;
             if ($workshopRegistrations) {
                 $applyDates($workshopRegistrations);
-                if (Schema::hasColumn('workshop_registrations', 'profile_id')) {
+                if (SchemaState::hasColumn('workshop_registrations', 'profile_id')) {
                     $workshopRegistrations->whereIn('profile_id', (clone $profiles)->select('id'));
                 }
             }
@@ -372,7 +376,7 @@ class HomeController extends Controller
             $rejectedWorkshopRegistrations = (int) ($workshopStats->rejected ?? 0);
             $workshopEventDetails = collect();
             $hasWorkshopEventId = $hasWorkshopRegistrations
-                && Schema::hasColumn('workshop_registrations', 'workshop_event_id');
+                && SchemaState::hasColumn('workshop_registrations', 'workshop_event_id');
             if ($workshopEvents && $workshopRegistrations && $hasWorkshopEventId) {
                 $workshopRegistrationCounts = (clone $workshopRegistrations)
                     ->select('workshop_event_id')
@@ -395,7 +399,7 @@ class HomeController extends Controller
                     ->get();
             }
 
-            $completionAvailable = Schema::hasColumn('profiles', 'profile_completion');
+            $completionAvailable = SchemaState::hasColumn('profiles', 'profile_completion');
             $completion = $completionAvailable
                 ? (clone $profiles)->selectRaw('AVG(profile_completion) as average')
                     ->selectRaw('SUM(CASE WHEN profile_completion < 100 THEN 1 ELSE 0 END) as incomplete')
@@ -424,7 +428,7 @@ class HomeController extends Controller
             }
 
             $sources = [];
-            if (Schema::hasColumn('profiles', 'source_of_information')) {
+            if (SchemaState::hasColumn('profiles', 'source_of_information')) {
                 $sources = (clone $profilesForSourceOptions)
                     ->whereNotNull('source_of_information')
                     ->where('source_of_information', '!=', '')
@@ -442,7 +446,7 @@ class HomeController extends Controller
                 'interests' => 0,
                 'pending_interests' => 0,
             ];
-            if (Schema::hasTable('profile_visitors')) {
+            if (SchemaState::hasTable('profile_visitors')) {
                 $visitors = DB::table('profile_visitors')->whereIn('profile_id', (clone $profiles)->select('id'));
                 $applyDates($visitors);
                 $visitorStats = (clone $visitors)
@@ -452,7 +456,7 @@ class HomeController extends Controller
                 $activity['profile_views'] = (int) ($visitorStats->profile_views ?? 0);
                 $activity['unique_profiles_viewed'] = (int) ($visitorStats->unique_profiles_viewed ?? 0);
             }
-            if (Schema::hasTable('user_interests')) {
+            if (SchemaState::hasTable('user_interests')) {
                 $interests = DB::table('user_interests')->whereIn('profile_id', (clone $profiles)->select('id'));
                 $applyDates($interests);
                 $interestStats = (clone $interests)
@@ -468,7 +472,7 @@ class HomeController extends Controller
                 'verified_entries' => 0,
                 'pending_entries' => 0,
             ];
-            $hasPaymentScreenshots = Schema::hasTable('payment_screenshots');
+            $hasPaymentScreenshots = SchemaState::hasTable('payment_screenshots');
             if ($hasPaymentScreenshots) {
                 $payments = DB::table('payment_screenshots')
                     ->whereIn('profile_id', (clone $profiles)->select('id'));
@@ -534,7 +538,7 @@ class HomeController extends Controller
             }
 
             $locations = [];
-            if (Schema::hasTable('profile_employment') && Schema::hasTable('profile_education')) {
+            if (SchemaState::hasTable('profile_employment') && SchemaState::hasTable('profile_education')) {
                 $latestEmploymentIds = DB::table('profile_employment')->selectRaw('MAX(id) as id')->groupBy('profile_id');
                 $latestEducationIds = DB::table('profile_education')->selectRaw('MAX(id) as id')->groupBy('profile_id');
                 $employmentCities = DB::table('profile_employment as employment')
@@ -558,7 +562,7 @@ class HomeController extends Controller
                     ->values();
             }
 
-            return response()->json([
+            $payload = [
                 'success' => true,
                 'data' => [
                     'period' => $period,
@@ -614,7 +618,11 @@ class HomeController extends Controller
                     'payments' => $paymentMetrics,
                     'activity' => $activity,
                 ],
-            ]);
+            ];
+
+            Cache::put($cacheKey, $payload, now()->addMinutes(5));
+
+            return response()->json($payload);
         } catch (Throwable $e) {
             report($e);
 

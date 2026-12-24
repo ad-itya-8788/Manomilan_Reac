@@ -10,11 +10,11 @@ use App\Models\User;
 use App\Preference;
 use App\Profile;
 use App\ProfilePartnerPreference;
+use App\Support\SchemaState;
 use App\UserInterest;
 use Carbon\Carbon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -119,7 +119,6 @@ abstract class CandidateController extends Controller
     {
         $profile->loadMissing(['familyDetails', 'educations', 'employments', 'religionDetails', 'profileDocuments']);
         $profile->calculateCompletionPercentage();
-        $profile->refresh();
         $verification = DocumentVerification::where('profile_id', $profile->id)->first();
         $preference = $user->preference ?: $profile->partnerPreferences;
 
@@ -218,11 +217,10 @@ abstract class CandidateController extends Controller
     {
         $additionalPhotos = $this->normalizePathList($profile->additional_photos);
         $candidatePhotos = [];
-        if (
-            Schema::hasTable('profile_melava_registrations')
-            && Schema::hasColumn('profile_melava_registrations', 'candidate_photos')
-        ) {
-            $melavaRegistration = ProfileMelavaRegistration::where('profile_id', $profile->id)->latest('id')->first();
+        if (SchemaState::hasColumn('profile_melava_registrations', 'candidate_photos')) {
+            $melavaRegistration = $profile->relationLoaded('profileMelavaRegistrations')
+                ? $profile->profileMelavaRegistrations->sortByDesc('id')->first()
+                : ProfileMelavaRegistration::where('profile_id', $profile->id)->latest('id')->first();
             $candidatePhotos = $this->normalizePathList($melavaRegistration?->getRawOriginal('candidate_photos'));
         }
 
@@ -232,7 +230,7 @@ abstract class CandidateController extends Controller
         $employment = $profile->employments?->sortByDesc('id')->first();
         $religion = $profile->religionDetails;
 
-        return array_merge([
+        $public = array_merge([
             'id' => $profile->id,
             'registration_number' => $profile->registration_number ?: $profile->reg_id,
             'profile_id' => $profile->profile_id ?: $profile->reg_id,
@@ -275,6 +273,20 @@ abstract class CandidateController extends Controller
             'candidate_photo_urls' => collect($candidatePhotos)->filter()->map(fn ($path) => $this->fileUrl($path))->values()->all(),
             'details' => $details,
         ], $details);
+
+        if (request()->is('api/v1/mobile/*')) {
+            // Mobile is an allowlisted contract: never send reference contacts,
+            // medical records, exact addresses or identity documents to matches.
+            return \Illuminate\Support\Arr::only($public, [
+                'id', 'registration_number', 'profile_id', 'full_name', 'first_name',
+                'photo_url', 'gender', 'age', 'height', 'city', 'religion', 'caste',
+                'marital_status', 'mother_tongue', 'education', 'degree', 'profession',
+                'about', 'verification_status', 'verified', 'full_body_photo_url',
+                'half_body_photo_url', 'selfie_photo_url', 'additional_photo_urls',
+            ]);
+        }
+
+        return $public;
     }
 
     protected function presentPreference(Preference|ProfilePartnerPreference|null $preference): ?array

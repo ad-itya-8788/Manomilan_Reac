@@ -19,7 +19,6 @@ class DashboardController extends CandidateController
             $profile = $user->profile()->with('preference')->first();
             if ($profile) {
                 $profile->calculateCompletionPercentage();
-                $profile->refresh();
             }
             $preference = $profile?->preference;
 

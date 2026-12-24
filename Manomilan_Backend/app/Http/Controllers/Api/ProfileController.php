@@ -15,6 +15,7 @@ use App\ProfilePartnerPreference;
 use App\Preference;
 use App\Profile;
 use App\Support\NriProfileScope;
+use App\Support\SchemaState;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -1199,8 +1200,8 @@ class ProfileController extends Controller
                         $oldPhotoPaths,
                         $this->removePhotoColumnReferences($locked, $columns, $removePhotoPaths)
                     );
-                    if (Schema::hasTable('profile_melava_registrations')
-                        && Schema::hasColumn('profile_melava_registrations', 'candidate_photos')) {
+                    if (SchemaState::hasTable('profile_melava_registrations')
+                        && SchemaState::hasColumn('profile_melava_registrations', 'candidate_photos')) {
                         $registrations = ProfileMelavaRegistration::where('profile_id', $locked->id)->get();
                         foreach ($registrations as $registration) {
                             $paths = $registration->candidate_photos;
@@ -1357,7 +1358,7 @@ class ProfileController extends Controller
                     );
                 }
 
-                if (Schema::hasColumn($locked->getTable(), 'profile_completion')) {
+                if (SchemaState::hasColumn($locked->getTable(), 'profile_completion')) {
                     $locked->calculateCompletionPercentage();
                 }
                 $locked->syncDocumentVerificationStatus();
@@ -1502,7 +1503,7 @@ class ProfileController extends Controller
         }
 
         try {
-            if (! Schema::hasColumn('profiles', $docId)) {
+            if (! SchemaState::hasColumn('profiles', $docId)) {
                 return response()->json(['message' => 'Invalid document id.'], 400);
             }
 
@@ -1605,6 +1606,13 @@ class ProfileController extends Controller
 
             if (! $profile) {
                 return response()->json(['message' => 'Profile not found.'], 404);
+            }
+
+            // The legacy ``biodata`` column was only present on the dropped
+            // melava_registrations table; on schemas without it the previous
+            // query raised a SQL error and the endpoint answered 500.
+            if (! SchemaState::hasColumn('profile_melava_registrations', 'biodata')) {
+                return response()->json(['message' => 'BioData PDF not found.'], 404);
             }
 
             $path = ProfileMelavaRegistration::where('profile_id', $profile->id)
@@ -2307,10 +2315,10 @@ class ProfileController extends Controller
     private function legacyRegistrationDocuments(Profile $profile): array
     {
         $table = 'melava_pending_registrations';
-        if (! Schema::hasTable($table)
-            || ! Schema::hasColumn($table, 'profile_id')
-            || ! Schema::hasColumn($table, 'id')
-            || ! Schema::hasColumn($table, 'registration_data')) {
+        if (! SchemaState::hasTable($table)
+            || ! SchemaState::hasColumn($table, 'profile_id')
+            || ! SchemaState::hasColumn($table, 'id')
+            || ! SchemaState::hasColumn($table, 'registration_data')) {
             return [];
         }
 
@@ -2400,12 +2408,12 @@ class ProfileController extends Controller
             $collect($profile->getAttribute($column));
         }
 
-        if (Schema::hasColumn($profile->getTable(), 'additional_photos')) {
+        if (SchemaState::hasColumn($profile->getTable(), 'additional_photos')) {
             $collect($profile->getAttribute('additional_photos'));
         }
 
-        if (Schema::hasTable('profile_melava_registrations')
-            && Schema::hasColumn('profile_melava_registrations', 'candidate_photos')) {
+        if (SchemaState::hasTable('profile_melava_registrations')
+            && SchemaState::hasColumn('profile_melava_registrations', 'candidate_photos')) {
             foreach (ProfileMelavaRegistration::where('profile_id', $profile->id)->get(['candidate_photos']) as $registration) {
                 $candidatePhotos = $registration->candidate_photos;
                 $collect($candidatePhotos);

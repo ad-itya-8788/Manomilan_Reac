@@ -13,8 +13,8 @@ use Throwable;
 class WebsiteSettingsService
 {
     public const TIMEZONE = 'Asia/Kolkata';
-    public const CACHE_KEY = 'website.public.settings';
     public const UPCOMING_CACHE_KEY = 'website.upcoming.settings';
+    private const PUBLIC_WINDOWS_CACHE_KEY = 'website.public.windows';
 
     public function settings(): WebsiteSetting
     {
@@ -36,11 +36,14 @@ class WebsiteSettingsService
         $upcoming = Cache::remember(self::UPCOMING_CACHE_KEY, now()->addMinute(), function () {
             return $this->upcomingEventsPayload($this->settings());
         });
+        [$downtime, $maintenance] = Cache::remember(self::PUBLIC_WINDOWS_CACHE_KEY, 15, fn () => [
+            $this->downtime(), $this->maintenance(),
+        ]);
 
         return [
             'upcoming_events' => $upcoming,
-            'downtime' => $this->downtimePayload($this->downtime()),
-            'maintenance' => $this->maintenancePayload($this->maintenance()),
+            'downtime' => $this->downtimePayload($downtime),
+            'maintenance' => $this->maintenancePayload($maintenance),
         ];
     }
 
@@ -55,7 +58,7 @@ class WebsiteSettingsService
 
     public function forget(): void
     {
-        Cache::forget(self::CACHE_KEY);
+        Cache::forget(self::PUBLIC_WINDOWS_CACHE_KEY);
         Cache::forget(self::UPCOMING_CACHE_KEY);
     }
 

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Candidate;
 
 use App\Profile;
 use App\ProfileVisitor;
+use App\Support\SchemaState;
 use App\UserInterest;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
@@ -53,7 +54,7 @@ class MatchController extends CandidateController
                 ->values();
 
             $query = Profile::query()
-                ->with(['educations', 'employments', 'religionDetails', 'familyDetails'])
+                ->with($this->profileRelations())
                 ->where('groomorbride', ucfirst($opposite))
                 ->where('status', 'active')
                 ->whereNotNull('full_name');
@@ -138,7 +139,7 @@ class MatchController extends CandidateController
             $me = $this->matchingProfile($request, $user);
             $preference = $me->exists ? $me->preference : $user->preference;
 
-            $profile = Profile::with(['educations', 'employments', 'religionDetails', 'familyDetails'])
+            $profile = Profile::with($this->profileRelations())
                 ->where('status', 'active')
                 ->find($id);
 
@@ -181,6 +182,20 @@ class MatchController extends CandidateController
                 'message' => 'Unable to load this profile right now.',
             ], 500);
         }
+    }
+
+    private function profileRelations(): array
+    {
+        $relations = ['educations', 'employments', 'religionDetails', 'familyDetails'];
+
+        // Presenting a public profile reads the latest Melava registration's
+        // candidate photos. Eager load a single row per profile when that
+        // column exists so list/feed requests do not run one query per card.
+        if (SchemaState::hasColumn('profile_melava_registrations', 'candidate_photos')) {
+            $relations['profileMelavaRegistrations'] = fn ($query) => $query->latest('id')->limit(1);
+        }
+
+        return $relations;
     }
 
     private function applyRecommendationOrdering(Builder $query, string $sort, $preference, ?int $shuffleSeed): void

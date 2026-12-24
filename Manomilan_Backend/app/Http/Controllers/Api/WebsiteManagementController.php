@@ -137,7 +137,7 @@ class WebsiteManagementController extends Controller
                 $settings->fill($attributes)->save();
             });
 
-            $this->settings->forget();
+            DB::afterCommit(fn () => $this->settings->forget());
             $this->auditLogger->log(
                 $request->user(),
                 'website.upcoming_events.updated',
@@ -214,7 +214,7 @@ class WebsiteManagementController extends Controller
                 ])->save();
             });
 
-            $this->settings->forget();
+            DB::afterCommit(fn () => $this->settings->forget());
             $this->auditLogger->log(
                 $request->user(),
                 'website.downtime.updated',
@@ -282,7 +282,7 @@ class WebsiteManagementController extends Controller
                 ])->save();
             });
 
-            $this->settings->forget();
+            DB::afterCommit(fn () => $this->settings->forget());
             $this->auditLogger->log(
                 $request->user(),
                 'website.maintenance.updated',

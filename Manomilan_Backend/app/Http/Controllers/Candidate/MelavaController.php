@@ -16,11 +16,17 @@ class MelavaController extends CandidateController
                 return response()->json(['success' => true, 'data' => ['registrations' => []]]);
             }
 
+            // Resolve the fallback city once instead of querying employments and
+            // educations for every registration in the list.
+            $city = data_get($profile->addresses, 'current.city')
+                ?: $profile->employments()->value('employment_city')
+                ?: $profile->educations()->value('education_city');
+
             $registrations = ProfileMelavaRegistration::with('campaign')
                 ->where('profile_id', $profile->id)
                 ->latest()
                 ->get()
-                ->map(function (ProfileMelavaRegistration $registration) use ($profile) {
+                ->map(function (ProfileMelavaRegistration $registration) use ($profile, $city) {
                     $registrationFee = (float) ($registration->campaign?->registration_fee ?? 0);
                     $bookletRequired = (bool) $registration->is_booklet_req;
                     $bookletFee = (float) ($registration->campaign?->booklet_fee ?? 0);
@@ -37,9 +43,7 @@ class MelavaController extends CandidateController
                             'bride' => 'Bride',
                             default => null,
                         },
-                        'city' => data_get($profile->addresses, 'current.city')
-                            ?: $profile->employments()->value('employment_city')
-                            ?: $profile->educations()->value('education_city'),
+                        'city' => $city,
                         'registered_at' => $registration->created_at?->format(DATE_ATOM),
                         'event_name' => $registration->campaign?->title ?: 'Melava event',
                         'event_start_date' => $registration->campaign?->start_date?->format('Y-m-d'),
@@ -63,6 +67,9 @@ class MelavaController extends CandidateController
                 'data' => ['registrations' => $registrations],
             ]);
         } catch (Throwable $e) {
+            // Authorization/validation failures are client errors; without this
+            // an admin or signed-out visitor received a 500 instead of a 403.
+            $this->rethrowClientError($e);
             report($e);
 
             return response()->json([
