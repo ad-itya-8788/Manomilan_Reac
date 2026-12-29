@@ -1,3 +1,5 @@
+import { homeImage } from "./homeImage.js";
+
 // "Captured Moments". cols = Bootstrap column classes for each tile.
 const PHOTOS = [
   { src: "/website/gallery1.jpeg", alt: "Hast Melap Ceremony", cols: "col-6 col-sm-4 col-lg-3" },
@@ -23,8 +25,10 @@ export default function Gallery() {
             <div key={p.src} className={p.cols}>
               <div className="tile lift">
                 <img
-                  src={p.src}
+                  src={homeImage(p.src)}
                   alt={p.alt}
+                  loading="lazy"
+                  decoding="async"
                   onError={(e) => {
                     if (p.fallback && !e.currentTarget.dataset.tried) {
                       e.currentTarget.dataset.tried = "1";

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\admin;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Profile;
@@ -921,8 +923,7 @@ class ProfilesController extends Controller
 
         if ($request->hasFile('payment_screenshot')) {
             $file = $request->file('payment_screenshot');
-            $filename = time() . '_' . $file->getClientOriginalName();
-            $file->move(public_path('uploads/payment_screenshots'), $filename);
+            $filename = UploadStorage::legacy($file, 'payment_screenshots');
 
             PaymentScreenshot::create([
                 'profile_id' => $profile->id,
@@ -1368,21 +1369,18 @@ class ProfilesController extends Controller
         }
 
         // Handle Profile Photo Upload
+        $replaced = [];
         if ($request->hasFile('profilePhoto')) {
             $oldProfilePhoto = $profile->photoPath('profile_photo');
-            if ($oldProfilePhoto && \Illuminate\Support\Facades\Storage::disk('public')->exists($oldProfilePhoto)) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($oldProfilePhoto);
-            }
-            $data['profile_photo'] = $request->file('profilePhoto')->store('candidate_images', 'public');
+            if ($oldProfilePhoto) $replaced[] = $oldProfilePhoto;
+            $data['profile_photo'] = UploadStorage::store($request->file('profilePhoto'), 'candidate_images');
         }
 
         // Handle Proof Documents
         foreach ($proofs as $proof) {
             if ($request->hasFile($proof)) {
-                if ($profile->$proof && \Illuminate\Support\Facades\Storage::disk('public')->exists($profile->$proof)) {
-                    \Illuminate\Support\Facades\Storage::disk('public')->delete($profile->$proof);
-                }
-                $data[$proof] = $request->file($proof)->store('candidate_documents', 'public');
+                if ($profile->$proof) $replaced[] = $profile->$proof;
+                $data[$proof] = UploadStorage::store($request->file($proof), 'candidate_documents');
             }
         }
 
@@ -1394,14 +1392,15 @@ class ProfilesController extends Controller
             }
 
             foreach ($request->file('additionalPhotos') as $photo) {
-                $path = $photo->store('candidate_images', 'public');
+                $path = UploadStorage::store($photo, 'candidate_images');
                 $currentPhotos[] = $path;
             }
             $data['additional_photos'] = $currentPhotos;
         }
 
         DB::beginTransaction();
-        $profile->update($data);
+        $profile->updateOrFail($data);
+        DB::afterCommit(fn () => UploadStorage::removeUnused($replaced));
         $profile->calculateCompletionPercentage();
 
         $user = User::where('profile_id', $profile->id)->first();
@@ -1887,12 +1886,10 @@ class ProfilesController extends Controller
             if ($photoPath) {
                 $photos = $profile->additional_photos ?? [];
                 if (($key = array_search($photoPath, $photos)) !== false) {
-                    if (\Illuminate\Support\Facades\Storage::disk('public')->exists($photoPath)) {
-                        \Illuminate\Support\Facades\Storage::disk('public')->delete($photoPath);
-                    }
                     unset($photos[$key]);
                     $profile->additional_photos = array_values($photos);
-                    $profile->save();
+                    $profile->saveOrFail();
+                    UploadStorage::removeUnused([$photoPath]);
                     return redirect()->back()->with('success', 'Additional photo deleted successfully.');
                 }
             }
@@ -1907,17 +1904,9 @@ class ProfilesController extends Controller
         // DELETE PROFILE PHOTO
         if ($documentType == 'profilePhoto') {
 
-            if (
-                $filePath &&
-                \Illuminate\Support\Facades\Storage::disk('public')->exists($filePath)
-            ) {
-
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($filePath);
-            }
-
             $profile->profile_photo = null;
-
-            $profile->save();
+            $profile->saveOrFail();
+            UploadStorage::removeUnused([$filePath]);
 
             return redirect()->back()
                 ->with('success', 'Profile photo deleted successfully.');
@@ -1926,14 +1915,9 @@ class ProfilesController extends Controller
 
 
         if ($filePath) {
-            // Remove the file from storage
-            if (\Illuminate\Support\Facades\Storage::disk('public')->exists($filePath)) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($filePath);
-            }
-
-            // Clear the database column
             $profile->$documentType = null;
-            $profile->save();
+            $profile->saveOrFail();
+            UploadStorage::removeUnused([$filePath]);
 
             return redirect()->back()->with('success', 'Document has been deleted successfully.');
         }

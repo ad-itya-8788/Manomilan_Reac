@@ -4,10 +4,47 @@ namespace App\Http\Controllers\Candidate;
 
 use App\ProfileMelavaRegistration;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class MelavaController extends CandidateController
 {
+    public function active(Request $request)
+    {
+        $user = $this->candidate($request);
+        $registrations = $user->profile_id
+            ? DB::table('profile_melava_registrations')->where('profile_id', $user->profile_id)->get()->keyBy('melava_campaign_id')
+            : collect();
+
+        // Active is the administrator's registration switch, independent of event dates
+        // and independently published Application Management cards.
+        $events = DB::table('melava_campaigns')->where('status', 'active')->orderByDesc('id')->get()
+            ->map(function ($campaign) use ($registrations) {
+                $registration = $registrations->get($campaign->id);
+                return [
+                    'id' => 'active-melava-'.$campaign->id,
+                    'fingerprint' => 'active-melava-'.$campaign->id,
+                    'title' => $campaign->title,
+                    'body' => $campaign->description,
+                    'kind' => 'Pages', 'placement' => 'events',
+                    'registration' => 'melava:'.$campaign->id,
+                    'link' => url('/melava-registration').'?campaign='.$campaign->id,
+                    'button' => 'Register', 'open' => true, 'fields' => [],
+                    'read' => false, 'acknowledged' => false,
+                    'event' => [
+                        'type' => 'melava', 'id' => (int) $campaign->id,
+                        'title' => $campaign->title, 'description' => $campaign->description,
+                        'start_date' => $campaign->start_date, 'end_date' => $campaign->end_date,
+                        'fee' => (float) $campaign->registration_fee, 'currency' => $campaign->currency,
+                        'registered' => $registration !== null,
+                        'payment_status' => $registration ? ($registration->payment_verified ? 'paid' : 'pending') : null,
+                    ],
+                ];
+            });
+
+        return response()->json(['success' => true, 'data' => ['events' => $events]], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function registrations(Request $request)
     {
         try {
@@ -33,6 +70,7 @@ class MelavaController extends CandidateController
 
                     return [
                         'id' => $registration->id,
+                        'campaign_id' => $registration->melava_campaign_id,
                         'registration_id' => $profile->reg_id ?: 'MM-'.$registration->id,
                         'receipt_no' => 'REC/'.now()->format('Y').'/'.$registration->id,
                         'receipt_date' => now()->format('d-m-Y'),

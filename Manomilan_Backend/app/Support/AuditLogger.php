@@ -29,7 +29,11 @@ class AuditLogger
             ? \App\Module::query()->where('module_key', $moduleKey)->first()
             : $this->moduleForRequest($request);
 
-        return ActivityLog::create([
+        $metadata = SchemaState::hasColumn('activity_logs', 'platform') ? [
+            'platform' => $request ? AccessControl::platform($request) : ($module?->platform ?? 'BOTH'),
+            'result' => str_contains($action, 'denied') || str_contains($action, 'failed') ? 'denied' : 'success',
+        ] : [];
+        return ActivityLog::create($metadata + [
             'user_id' => $user?->id,
             'user_name_snapshot' => $user?->name,
             'action' => $action,
@@ -82,7 +86,9 @@ class AuditLogger
                 continue;
             }
 
-            if (is_scalar($value) || $value === null) {
+            if (is_array($value)) {
+                $filtered[$key] = $this->safeValues($value);
+            } elseif (is_scalar($value) || $value === null) {
                 $filtered[$key] = $value;
             }
         }

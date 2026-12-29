@@ -30,6 +30,18 @@ return [
 
     'disks' => [
 
+        'legacy_uploads' => [
+            'driver' => 'local',
+            'root' => public_path('uploads'),
+            'throw' => true,
+        ],
+
+        'candidate_requests' => [
+            'driver' => 'local',
+            'root' => public_path('candidate_images'),
+            'throw' => true,
+        ],
+
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app'),

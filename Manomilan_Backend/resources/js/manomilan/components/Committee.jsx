@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { homeImage } from "./homeImage.js";
 
 const D = "District Committee Member";
 const C = "Core Committee Member";
@@ -49,7 +50,7 @@ export default function Committee() {
               {[...MEMBERS, ...MEMBERS].map((m, i) => (
                 <div key={i} className="member" onClick={() => setSelected(m)}>
                   <div className="member-photo">
-                    <img src={`/website/${m.img}`} alt={m.name} style={m.pos ? { objectPosition: m.pos } : undefined} />
+                    <img src={homeImage(`/website/${m.img}`)} alt={m.name} loading="lazy" decoding="async" style={m.pos ? { objectPosition: m.pos } : undefined} />
                   </div>
                   <h3>{m.name}</h3>
                   <p>{m.role}</p>

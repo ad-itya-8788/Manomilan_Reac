@@ -21,15 +21,11 @@ class EnforceApiModulePermissions
             return response()->json(['success' => false, 'message' => 'Unauthenticated.'], 401);
         }
 
-        if ($user->isSuperAdmin()) {
-            return $next($request);
-        }
-
         $path = preg_replace('#^api/#', '', $request->path());
         $path = trim((string) $path, '/');
         $method = strtoupper($request->method());
 
-        if (in_array($path, ['user', 'logout', 'change-password', 'system/my-permissions'], true)) {
+        if (in_array($path, ['user', 'logout', 'change-password', 'system/my-permissions', 'system/access-version'], true)) {
             return $next($request);
         }
 
@@ -44,7 +40,6 @@ class EnforceApiModulePermissions
         }
 
         $modules = DB::table('modules')
-            ->where('status', true)
             ->whereNotNull('api_prefixes')
             ->get(['id', 'module_key', 'api_prefixes', 'frontend_routes']);
         $matchingModules = [];
@@ -85,7 +80,10 @@ class EnforceApiModulePermissions
             return $this->deny($request, 'Forbidden. No access rule is configured for this endpoint.');
         }
 
-        $permission = $this->permissionFor($method, $path);
+        $permission = $method === 'DELETE' && $request->route()->uri() === 'api/candidate/matches/{id}/like'
+            ? \App\Support\MobilePolicy::undoPermission($user)
+            : $this->permissionFor($method, $path);
+        if ($path === 'system' || Str::startsWith($path, 'system/')) $permission = 'manage';
         $matched = collect($matchingModules)
             ->first(fn (string $moduleKey) => $user->hasModulePermission($moduleKey, $permission))
             ?? $matchingModules[0];

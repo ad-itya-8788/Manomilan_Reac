@@ -33,7 +33,9 @@ export default function WorkshopRegistration() {
         if (cancelled) return;
         const activeWorkshops = Array.isArray(response?.data) ? response.data : [];
         setWorkshops(activeWorkshops);
-        setSelectedWorkshopId(activeWorkshops.length ? String(activeWorkshops[0].id) : "");
+        const requested = new URLSearchParams(window.location.search).get("workshop");
+        const selected = requested ? activeWorkshops.find(w=>String(w.id)===requested) : activeWorkshops[0];
+        setSelectedWorkshopId(selected ? String(selected.id) : "");
       } catch (error) {
         if (!cancelled) {
           setWorkshopsError(error.message || "Unable to load current workshop details.");
@@ -211,7 +213,7 @@ export default function WorkshopRegistration() {
     return (
       <main className="workshop-page">
         <section className="workshop-card workshop-success" role="status">
-          <img src="/website/Mano_Milan_Final_Website.png" alt="Aaryans Manomilan" />
+          <img src={apiMediaUrl("/website/Mano_Milan_Final_Website.png")} alt="Aaryans Manomilan" />
           <div className="workshop-success-icon" aria-hidden="true">✓</div>
           <h1>Workshop registration Successful</h1>
           <p>Thank you for registering. Our team will verify your payment and contact you shortly.</p>
@@ -227,7 +229,7 @@ export default function WorkshopRegistration() {
       <section className="workshop-card">
         <header className="workshop-brand-header">
           <a className="workshop-logo" href="/" aria-label="Aaryans Manomilan home">
-            <img src="/website/Mano_Milan_Final_Website.png" alt="Aaryans Manomilan" />
+            <img src={apiMediaUrl("/website/Mano_Milan_Final_Website.png")} alt="Aaryans Manomilan" />
           </a>
           <p className="workshop-tagline">येथे मनं मिळतात... नाती जुळतात</p>
           <div className="workshop-heading">

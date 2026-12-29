@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use App\MelavaCampaign;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -165,6 +168,7 @@ class MelavaCampaignController extends Controller
             'qr_image_path' => $qrPath,
             'status' => 'active',
         ]);
+        $this->wakeMobile();
 
         return response()->json([
             'success' => true,
@@ -207,6 +211,7 @@ class MelavaCampaignController extends Controller
 
         $campaign->status = $data['status'];
         $campaign->save();
+        $this->wakeMobile();
 
         return response()->json([
             'success' => true,
@@ -282,9 +287,10 @@ class MelavaCampaignController extends Controller
             $campaign->fill($updates)->save();
 
             if (isset($updates['qr_image_path']) && $oldQrPath) {
-                $this->deleteQr($oldQrPath);
+                DB::afterCommit(fn () => $this->deleteQr($oldQrPath));
             }
         });
+        $this->wakeMobile();
 
         return response()->json([
             'success' => true,
@@ -331,8 +337,9 @@ class MelavaCampaignController extends Controller
 
         $campaign->delete();
         if ($campaign->qr_image_path) {
-            $this->deleteQr($campaign->qr_image_path);
+            DB::afterCommit(fn () => $this->deleteQr($campaign->qr_image_path));
         }
+        $this->wakeMobile();
 
         return response()->json(['success' => true, 'message' => 'Melava event deleted.']);
         } catch (\Throwable $e) {
@@ -395,15 +402,7 @@ class MelavaCampaignController extends Controller
     private function storeQr(Request $request): string
     {
         $file = $request->file('qr_image');
-        $directory = public_path('uploads/melava_qr');
-
-        if (! is_dir($directory) && ! mkdir($directory, 0755, true) && ! is_dir($directory)) {
-            throw new \RuntimeException('Unable to create the Melava QR upload directory.');
-        }
-
-        $extension = strtolower($file->getClientOriginalExtension() ?: 'png');
-        $name = Str::uuid().'.'.$extension;
-        $file->move($directory, $name);
+        $name = UploadStorage::legacy($file, 'melava_qr');
 
         return 'uploads/melava_qr/'.$name;
     }
@@ -414,14 +413,18 @@ class MelavaCampaignController extends Controller
             return;
         }
 
-        $file = public_path(ltrim($path, '/'));
-        if (is_file($file)) {
-            @unlink($file);
+        if (dirname(ltrim($path, '/')) === 'uploads/melava_qr') {
+            \Illuminate\Support\Facades\Storage::disk('legacy_uploads')->delete('melava_qr/'.basename($path));
         }
     }
 
     private function isAdmin($user): bool
     {
         return $user && $user->isAdmin();
+    }
+
+    private function wakeMobile(): void
+    {
+        DB::afterCommit(fn () => Cache::forever('mobile.changed', (string) str()->uuid()));
     }
 }

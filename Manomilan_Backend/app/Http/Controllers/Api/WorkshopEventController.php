@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use App\WorkshopEvent;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -91,7 +94,7 @@ class WorkshopEventController extends Controller
         $saved = false;
 
         try {
-            $newImagePath = $request->file('qr_image')->store('workshop-events/qr', 'public');
+            $newImagePath = UploadStorage::store($request->file('qr_image'), 'workshop_qr');
             if (! $newImagePath) {
                 throw new RuntimeException('Unable to store the workshop QR image.');
             }
@@ -103,6 +106,7 @@ class WorkshopEventController extends Controller
                 ]);
             });
             $saved = true;
+            $this->wakeMobile();
 
             return response()->json([
                 'success' => true,
@@ -142,7 +146,7 @@ class WorkshopEventController extends Controller
 
         try {
             if ($request->hasFile('qr_image')) {
-                $newImagePath = $request->file('qr_image')->store('workshop-events/qr', 'public');
+                $newImagePath = UploadStorage::store($request->file('qr_image'), 'workshop_qr');
                 if (! $newImagePath) {
                     throw new RuntimeException('Unable to store the replacement workshop QR image.');
                 }
@@ -158,15 +162,10 @@ class WorkshopEventController extends Controller
                 return $event->refresh();
             });
             $saved = true;
+            $this->wakeMobile();
 
             if ($newImagePath && $oldImagePath) {
-                try {
-                    if (! Storage::disk('public')->delete($oldImagePath)) {
-                        report(new RuntimeException('Unable to remove the replaced workshop QR image.'));
-                    }
-                } catch (Throwable $cleanupException) {
-                    report($cleanupException);
-                }
+                DB::afterCommit(fn () => Storage::disk('public')->delete($oldImagePath));
             }
 
             return response()->json([
@@ -203,6 +202,7 @@ class WorkshopEventController extends Controller
             $event = WorkshopEvent::query()->findOrFail($id);
             $event->status = $validated['status'];
             $event->save();
+            $this->wakeMobile();
 
             return response()->json([
                 'success' => true,
@@ -232,14 +232,9 @@ class WorkshopEventController extends Controller
 
             $imagePath = $event->qr_image_path;
             DB::transaction(fn () => $event->delete());
+            $this->wakeMobile();
             if ($imagePath) {
-                try {
-                    if (! Storage::disk('public')->delete($imagePath)) {
-                        report(new RuntimeException('Unable to remove the deleted workshop QR image.'));
-                    }
-                } catch (Throwable $cleanupException) {
-                    report($cleanupException);
-                }
+                DB::afterCommit(fn () => Storage::disk('public')->delete($imagePath));
             }
 
             return response()->json(['success' => true, 'message' => 'Workshop event deleted successfully.']);
@@ -271,6 +266,11 @@ class WorkshopEventController extends Controller
             'status' => ['required', Rule::in(['active', 'inactive'])],
             'qr_image' => [$imageOptional ? 'nullable' : 'required', 'image', 'mimes:jpeg,jpg,png,webp', 'max:4096'],
         ];
+    }
+
+    private function wakeMobile(): void
+    {
+        DB::afterCommit(fn () => Cache::forever('mobile.changed', (string) str()->uuid()));
     }
 
     private function present(WorkshopEvent $event, bool $includeEditor = false): array

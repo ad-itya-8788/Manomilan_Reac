@@ -25,6 +25,7 @@ const safeUrl = (url) => {
     return "";
   }
 };
+const isVideoUrl = (url) => /\.(mp4|mov|webm|m4v|3gp|3g2|avi|mkv|mpeg|mpg|ogv)(?:$|[?#])/i.test(String(url || ""));
 
 const normalizeUrl = (value) => {
   if (!value || typeof value !== "string") return "";
@@ -408,8 +409,8 @@ function PhotoGallery({ photos, name }) {
       <section className="pd-gallery ui-card">
         <div className="pd-gallery-empty">
           <FaImages />
-          <strong>No photos uploaded</strong>
-          <p>This candidate has not uploaded any photos yet.</p>
+          <strong>No media uploaded</strong>
+          <p>This candidate has not uploaded any photos or videos yet.</p>
         </div>
       </section>
     );
@@ -420,9 +421,13 @@ function PhotoGallery({ photos, name }) {
   const move = (step) => setIndex((currentIndex) => (currentIndex + step + count) % count);
 
   return (
-    <section className="pd-gallery ui-card" aria-label="Candidate photo slideshow">
+    <section className="pd-gallery ui-card" aria-label="Candidate photo and video gallery">
       <div className="pd-stage">
-        <img src={current.url} alt={current.label || name} />
+        {isVideoUrl(current.url) ? (
+          <video src={current.url} controls playsInline preload="metadata" />
+        ) : (
+          <img src={current.url} alt={current.label || name} />
+        )}
         {count > 1 && (
           <>
             <button type="button" className="pd-nav prev" onClick={() => move(-1)} aria-label="Previous photo">
@@ -447,7 +452,9 @@ function PhotoGallery({ photos, name }) {
               aria-label={`Show ${photo.label}`}
               aria-pressed={photoIndex === safeIndex}
             >
-              <img src={photo.url} alt="" loading="lazy" />
+              {isVideoUrl(photo.url)
+                ? <video src={photo.url} muted preload="metadata" />
+                : <img src={photo.url} alt="" loading="lazy" />}
             </button>
           ))}
         </div>
@@ -464,14 +471,16 @@ function PhotoGallery({ photos, name }) {
 function PhotoGrid({ photos }) {
   return (
     <section className="pd-section">
-      <h3 className="pd-section-title"><span className="pd-section-ic"><FaImages /></span>All Photos Uploaded by Candidate</h3>
+      <h3 className="pd-section-title"><span className="pd-section-ic"><FaImages /></span>All Media Uploaded by Candidate</h3>
       {photos.length === 0 ? (
-        <p className="pd-text">No photos have been uploaded for this profile.</p>
+        <p className="pd-text">No photos or videos have been uploaded for this profile.</p>
       ) : (
         <div className="pd-photos">
           {photos.map((photo) => (
             <a key={photo.id} className="pd-photo-card" href={photo.url} target="_blank" rel="noopener noreferrer">
-              <img src={photo.url} alt={photo.label} loading="lazy" />
+              {isVideoUrl(photo.url)
+                ? <video src={photo.url} controls preload="metadata" />
+                : <img src={photo.url} alt={photo.label} loading="lazy" />}
               <span>{photo.label}</span>
             </a>
           ))}

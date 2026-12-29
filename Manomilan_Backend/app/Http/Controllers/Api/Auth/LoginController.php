@@ -37,7 +37,7 @@ class LoginController extends Controller
                 ], 401);
             }
 
-            if (in_array(strtolower(trim((string) $user->status)), ['inactive', '0'], true)) {
+            if (! \App\Support\AccessControl::accountAllowed($user, \App\Support\AccessControl::platform($request))) {
                 return response()->json([
                     'success' => false,
                     'message' => 'Your account has been deactivated. Please contact the administrator.',
@@ -55,9 +55,17 @@ class LoginController extends Controller
             $tokenLifetime = $user->portal() === 'candidate'
                 ? ApiToken::CANDIDATE_LIFETIME_SECONDS
                 : ApiToken::DEFAULT_LIFETIME_SECONDS;
+            if ($user->portal() !== 'candidate') $tokenLifetime = min($tokenLifetime, 60 * \App\Support\AccessControl::settings()['admin_session_minutes']);
+            if($request->is('api/v1/mobile/login') && $user->portal()==='candidate'){
+                $minutes=\App\Support\MobilePolicy::current()['settings']['policy']['sessionMinutes']??null;
+                if($minutes)$tokenLifetime=min($tokenLifetime,60*$minutes);
+            }
             $token = ApiToken::create((int) $user->id, $tokenLifetime);
             $expiresAt = ApiToken::expiresAt($token);
             $user->setAttribute('portal', $user->portal());
+            if (\App\Support\SchemaState::hasColumn('users', 'last_login_at')) {
+                \Illuminate\Support\Facades\DB::table('users')->where('id', $user->id)->update(['last_login_at' => now()]);
+            }
             $this->auditLogger->log($user, 'auth.login', 'authentication_security', 'User', $user->id, $user->profile_id, [], []);
 
             return response()->json([
@@ -65,7 +73,7 @@ class LoginController extends Controller
                 'message' => 'Login successful',
                 'token' => $token,
                 'expires_at' => $expiresAt,
-                'user' => $user->load('profile'),
+                'user' => $user->portal()==='candidate' ? $user : $user->load('profile'),
             ]);
         } catch (Throwable $e) {
             report($e);

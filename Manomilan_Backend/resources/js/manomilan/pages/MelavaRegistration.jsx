@@ -1345,7 +1345,7 @@ export default function MelavaRegistration() {
         setCampaigns(activeCampaigns);
         const requestedId = new URLSearchParams(window.location.search).get("campaign");
         const campaign = activeCampaigns.find((item) => String(item.id) === requestedId)
-          || (!adminEditId ? activeCampaigns[0] : null);
+          || (!adminEditId && !requestedId ? activeCampaigns[0] : null);
         if (campaign) {
           setSelectedCampaignId(String(campaign.id));
           setSettings(settingsFromCampaign(campaign));
@@ -3046,7 +3046,7 @@ export default function MelavaRegistration() {
       <div className="wrap">
         {languageToggle}
         <div className="hero">
-          <img className="hero-logo" src="/website/Mano_Milan_Final_Website.png" alt="Aaryans Manomilan" />
+          <img className="hero-logo" src={apiMediaUrl("/website/Mano_Milan_Final_Website.png")} alt="Aaryans Manomilan" />
           <div className="hero-copy">
             <h1>{t(adminEditId ? "Edit Melava Registration" : "Registration For Melava")}</h1>
             <p>{t(adminEditId ? "Update the candidate details and save the existing registration." : "Fill the form step by step. You can go Back anytime.")}</p>
@@ -3058,7 +3058,7 @@ export default function MelavaRegistration() {
 
         <section className="card campaign-card">
           <div className="campaign-art">
-            <img src="/img/calender.jpeg" alt="Melava calendar" />
+            <img src={apiMediaUrl("/img/calender.jpeg")} alt="Melava calendar" />
           </div>
           <div className="campaign-details">
             <div className="campaign-title-row">

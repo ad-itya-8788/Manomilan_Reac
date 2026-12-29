@@ -3,6 +3,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { accountItems, menuItems } from "../data/candidateData";
+import { useCandidateAccess } from "../access-context";
 
 const ICONS = {
   home: Home,
@@ -21,6 +22,7 @@ export default function CandidateSidebar({
   unreadInterestCount = 0,
   onLogout,
 }) {
+  const { pathAllowed } = useCandidateAccess();
   const renderItem = (item) => {
     const Icon = ICONS[item.icon] || Heart;
     const active = currentPath === item.path;
@@ -57,12 +59,12 @@ export default function CandidateSidebar({
       <div className="cnd-sidebar-scroll">
         <span className="cnd-menu-label">Main menu</span>
         <nav className="cnd-nav" aria-label="Candidate navigation">
-          {menuItems.map(renderItem)}
+          {menuItems.filter(item => pathAllowed(item.path)).map(renderItem)}
         </nav>
 
         <span className="cnd-menu-label">Account</span>
         <nav className="cnd-nav" aria-label="Account navigation">
-          {accountItems.map(renderItem)}
+          {accountItems.filter(item => pathAllowed(item.path)).map(renderItem)}
         </nav>
       </div>
 

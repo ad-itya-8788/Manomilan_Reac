@@ -6353,7 +6353,8 @@ body.candidate-mode *::after {
    color: var(--cnd-muted);
  }
 
- .cnd-body-photo-preview img {
+ .cnd-body-photo-preview img,
+ .cnd-body-photo-preview video {
    width: 100%;
    height: 100%;
    object-fit: cover;

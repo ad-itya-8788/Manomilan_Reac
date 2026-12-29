@@ -75,6 +75,13 @@ class CandidateProfileService
             }
         }
 
+        $creator = array_key_exists('profile_creator_relation', $data)
+            ? $data['profile_creator_relation'] : $profile->creator_relation;
+        if (strcasecmp(trim((string) $creator), 'Self') === 0
+            && array_intersect_key($data, array_flip(['full_name', 'profile_creator_relation', 'profile_creator_name']))) {
+            $data['profile_creator_name'] = $data['full_name'] ?? $profile->full_name;
+        }
+
         $metadataMap = [
             'source_of_information' => 'source_of_information',
             'marital_status' => 'marital_status',
@@ -108,14 +115,16 @@ class CandidateProfileService
             'metadata' => $metadata,
         ];
 
-        $profile->birth_place = $data['place_of_birth'] ?? $profile->birth_place;
-        $profile->birth_time = $data['time_of_birth'] ?? $profile->birth_time;
-        $profile->blood_group = $data['blood_group'] ?? $profile->blood_group;
-        $profile->mother_tongue = $data['mother_tongue'] ?? $profile->mother_tongue;
+        if (array_key_exists('place_of_birth', $data)) $profile->birth_place = $data['place_of_birth'];
+        if (array_key_exists('time_of_birth', $data)) $profile->birth_time = $data['time_of_birth'];
+        if (array_key_exists('blood_group', $data)) $profile->blood_group = $data['blood_group'];
+        if (array_key_exists('mother_tongue', $data)) $profile->mother_tongue = $data['mother_tongue'];
         $profile->special_cases = $data['special_cases'] ?? $profile->special_cases;
-        $profile->about_me = $data['about'] ?? $profile->about_me;
-        $profile->profile_creator_name = $data['profile_creator_name'] ?? $profile->profile_creator_name;
-        $profile->creator_relation = $data['profile_creator_relation'] ?? $profile->creator_relation;
+        if (array_key_exists('about', $data)) $profile->about_me = $data['about'];
+        if (array_key_exists('profile_creator_name', $data)) {
+            $profile->profile_creator_name = $data['profile_creator_name'];
+        }
+        $profile->creator_relation = $creator;
         if (array_key_exists('has_medical_history', $data)) {
             $profile->has_medical_history = $data['has_medical_history'] === 'Yes';
         }
@@ -143,9 +152,8 @@ class CandidateProfileService
         $this->fillIfPresent($religion, $data, [
             'religion' => 'religion',
             'caste' => 'caste',
-            'sub_caste' => 'sub_caste',
             'horoscope_caste' => 'horoscope',
-            'horoscope_sub_caste' => 'sub_caste',
+            'sub_caste' => 'sub_caste',
         ]);
         $religion->profile_id = $profile->id;
         $religion->save();
@@ -263,9 +271,16 @@ class CandidateProfileService
             'annual_income' => $this->number($data['annual_income'] ?? null),
             'income_currency' => $data['income_currency'] ?? 'INR',
         ];
-        if (! collect($values)->except('income_currency')->contains(fn ($value) => filled($value))) return;
-        $employment = $profile->employments()->latest('id')->first() ?: $profile->employments()->make();
-        $employment->fill(array_filter($values, fn ($value) => $value !== null));
+        $columns = ['working_field' => 'field_of_working', 'organisation_name' => 'organisation',
+            'employment_city' => 'professional_city', 'employment_duration' => 'length_of_employment'];
+        $values = array_filter($values, fn ($column) => array_key_exists($columns[$column] ?? $column, $data), ARRAY_FILTER_USE_KEY);
+        if (!$values) return;
+        $employment = $profile->employments()->latest('id')->first();
+        if (!$employment) {
+            if (!collect($values)->except('income_currency')->contains(fn ($value) => filled($value))) return;
+            $employment = $profile->employments()->make(['income_currency' => 'INR']);
+        }
+        $employment->fill($values);
         $employment->profile_id = $profile->id;
         $employment->save();
     }

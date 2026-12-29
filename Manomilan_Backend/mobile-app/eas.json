@@ -1,1 +1,15 @@
-{"cli":{"version":">=16.0.0","appVersionSource":"remote"},"build":{"preview":{"distribution":"internal","android":{"buildType":"apk"}},"production":{"autoIncrement":true,"android":{"buildType":"app-bundle"}},"simulator":{"extends":"preview","ios":{"simulator":true}}},"submit":{"production":{}}}
+{
+    "cli": { "version": ">=16.0.0", "appVersionSource": "remote" },
+    "build": {
+        "preview": {
+            "distribution": "internal",
+            "android": { "buildType": "apk" }
+        },
+        "production": {
+            "autoIncrement": true,
+            "android": { "buildType": "app-bundle" }
+        },
+        "simulator": { "extends": "preview", "ios": { "simulator": true } }
+    },
+    "submit": { "production": {} }
+}

@@ -10,6 +10,7 @@ import AdminStats from "../../components/AdminStats";
 import AdminPagination from "../../components/AdminPagination";
 import AgeRangeFilter from "../../components/AgeRangeFilter";
 import RecordEditorName from "../../components/RecordEditorName";
+import ProfileAction from "./ProfileAction";
 import useDebouncedValue from "../../hooks/useDebouncedValue";
 import { request, download, apiMediaUrl, getProfilePhoto } from "../../../api";
 import { getSession, touchSession } from "../../../auth";
@@ -548,44 +549,44 @@ export default function Profiles() {
                         <td>
                           <div className="ui-actions">
                             {isVerificationView ? (
-                              <Link
+                              <ProfileAction as={Link}
                                 to={`/admin/unverified-profiles/${p.id}/verify${currentPath === "/admin/verified-profiles" ? "?from=verified" : ""}`}
                                 className="ui-icon-btn teal"
                                 title={currentPath === "/admin/verified-profiles" ? "Review or change document verification" : "View and verify documents"}
                                 aria-label={`${currentPath === "/admin/verified-profiles" ? "Review or change" : "View and verify"} documents for ${p.full_name}`}
                               >
                                 <FileCheck2 size={15} />
-                              </Link>
+                              </ProfileAction>
                             ) : null}
-                            {canEditProfiles ? <Link to={LINKS.edit(p.id)} className="ui-icon-btn amber" title="Edit" aria-label="Edit"><Pencil size={15} /></Link> : null}
+                            {canEditProfiles ? <ProfileAction as={Link} to={LINKS.edit(p.id)} className="ui-icon-btn amber" title="Edit candidate profile"><Pencil size={15} /></ProfileAction> : null}
 
                             {canViewPayments ? (
-                              <Link to={LINKS.payment(p.id)} className="ui-icon-btn teal" title="Payment" aria-label="Payment">
+                              <ProfileAction as={Link} to={LINKS.payment(p.id)} className="ui-icon-btn teal" title="View payments and verify payment proof">
                                 <CreditCard size={15} />
-                              </Link>
+                              </ProfileAction>
                             ) : null}
 
                             {canExportReceipts ? (
                               p.payment_verified ? (
-                                <a href={LINKS.receipt(p.id)} onClick={(event) => openReceipt(event, p.id)} className="ui-icon-btn green" title="Receipt" aria-label="Receipt">
+                                <ProfileAction as="a" href={LINKS.receipt(p.id)} onClick={(event) => openReceipt(event, p.id)} className="ui-icon-btn green" title="Open payment receipt">
                                   <Receipt size={15} />
-                                </a>
+                                </ProfileAction>
                               ) : (
-                                <button
+                                <ProfileAction
                                   type="button"
                                   className="ui-icon-btn"
                                   onClick={() => showToast("error", "Please verify the payment first.")}
-                                  title="Verify the payment first"
+                                  title="Receipt unavailable — verify the payment first"
                                   aria-label="Receipt unavailable"
                                 >
                                   <Receipt size={15} />
-                                </button>
+                                </ProfileAction>
                               )
                             ) : null}
 
-                            {canDeactivateProfiles ? <button type="button" className={`ui-icon-btn ${isInactiveView ? "green" : "red"}`} onClick={() => setConfirm(p)} title={isInactiveView ? "Activate" : "Deactivate"} aria-label={isInactiveView ? "Activate" : "Deactivate"}>
+                            {canDeactivateProfiles ? <ProfileAction type="button" className={`ui-icon-btn ${isInactiveView ? "green" : "red"}`} onClick={() => setConfirm(p)} title={isInactiveView ? "Activate profile — move to the active list" : "Deactivate profile — move to the inactive list"}>
                               {isInactiveView ? <UserCheck size={15} /> : <UserX size={15} />}
-                            </button> : null}
+                            </ProfileAction> : null}
                           </div>
                         </td>
                       </tr>

@@ -1,3 +1,4 @@
+import ProfileLike from "../components/ProfileLike";
 import { useEffect, useState } from "react";
 import {
   BadgeCheck, Briefcase, Check, GraduationCap, Heart, Loader2, MapPin,
@@ -118,6 +119,7 @@ export default function MatchDetailModal({
       size="lg"
       footer={profile && allowInterest ? (
         <div className="cnd-modal-actions">
+          <ProfileLike profile={profile} />
           <button
             type="button"
             className={`cnd-btn cnd-btn-primary ${interestDone ? "cnd-interest-sent" : ""}`}

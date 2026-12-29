@@ -24,6 +24,7 @@ class ActivityLog extends Model
         'user_agent',
         'request_method',
         'request_url',
+        'platform', 'result',
     ];
 
     protected function casts(): array

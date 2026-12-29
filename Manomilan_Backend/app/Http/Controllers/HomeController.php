@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\UploadStorage;
+
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
@@ -374,7 +376,7 @@ class HomeController extends Controller
             // Handle profile photo upload
             $profilePhotoName = null;
             if ($request->hasFile('profilePhoto')) {
-                $path = $request->file('profilePhoto')->store('profile_photos', 'public');
+                $path = UploadStorage::store($request->file('profilePhoto'), 'profile_photos');
                 $profilePhotoName = basename($path);
             }
 
@@ -890,12 +892,7 @@ class HomeController extends Controller
 
                 if ($request->hasFile($field)) {
 
-                    $path = $request
-                        ->file($field)
-                        ->store(
-                            'temp_registration',
-                            'public'
-                        );
+                    $path = UploadStorage::store($request->file($field), $field === 'profilePhoto' ? 'profile_photos' : 'candidate_documents');
 
                     $validatedData[$field] =
                         $path;
@@ -913,10 +910,7 @@ class HomeController extends Controller
                     ) as $photo
                 ) {
 
-                    $path = $photo->store(
-                        'temp_registration',
-                        'public'
-                    );
+                    $path = UploadStorage::store($photo, 'additional_photos');
 
                     $photoPaths[] = $path;
                 }
@@ -1750,18 +1744,7 @@ private function createProfileFromSession($paymentScreenshot = null)
 
                 $file = $request->file('payment_screenshot');
 
-                $filename =
-                    time() .
-                    '_payment_screenshot.' .
-                    $file->getClientOriginalExtension();
-
-                if (!file_exists(public_path('uploads/payment_screenshots'))) {
-                    mkdir(public_path('uploads/payment_screenshots'), 0777, true);
-                }
-                $file->move(
-                    public_path('uploads/payment_screenshots'),
-                    $filename
-                );
+                $filename = UploadStorage::legacy($file, 'payment_screenshots');
             }
 
             // $formData['payment_screenshot'] =
@@ -1849,10 +1832,6 @@ public function successStories()
     {
         try {
             $profile = Profile::findOrFail($id);
-
-            if ($profile->profilePhoto && Storage::disk('public')->exists($profile->profilePhoto)) {
-                Storage::disk('public')->delete($profile->profilePhoto);
-            }
 
             DB::transaction(static function () use ($profile): void {
                 $profile->delete();

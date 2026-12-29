@@ -2,13 +2,27 @@
 
 namespace App\Http\Controllers\Candidate;
 
-use App\UserInterest;
 use App\Models\CandidateNotification;
+use App\UserInterest;
+use App\Support\MemberAlerts;
+use App\Support\MobileProfileVisibility;
 use Illuminate\Http\Request;
 use Throwable;
 
 class NotificationController extends CandidateController
 {
+    public function inbox(int $id)
+    {
+        $query = CandidateNotification::where('user_id',$id);
+        if (!request()->is('api/v1/mobile/*')) return $query;
+        $cfg = request()->attributes->get('mobile.effective');
+        if (!$cfg) return $query->whereRaw('1=0');
+        if (request()->is('api/v1/mobile/notifications','api/v1/mobile/notifications/unread-count')) MemberAlerts::programs(request()->user(), $cfg);
+        $disabled = array_filter(array_keys(MemberAlerts::TYPES),fn($type)=>!MemberAlerts::enabled($cfg,$type));
+        $entries = collect($cfg['entries'])->pluck('id')->map(fn($id)=>'entry:'.$id);
+        return $query->whereNotIn('type',$disabled)->where(fn($q)=>$q->whereNotIn('type',['announcement','event'])->orWhereIn('event_key',$entries));
+    }
+
     public function index(Request $request)
     {
         try {
@@ -21,7 +35,7 @@ class NotificationController extends CandidateController
                 'per_page' => ['nullable', 'integer', 'min:5', 'max:50'],
             ]);
 
-            $query = CandidateNotification::with('user')->where('user_id', $user->id);
+            $query = $this->inbox($user->id)->with('user');
 
             if (($filters['filter'] ?? 'all') === 'unread') {
                 $query->whereNull('read_at');
@@ -47,7 +61,7 @@ class NotificationController extends CandidateController
                     ->whereRaw('LOWER(type) NOT LIKE ?', ['%match%']);
             }
 
-            $paginator = $query->latest()->paginate((int) ($filters['per_page'] ?? 12));
+            $paginator = $query->latest()->orderByDesc('id')->paginate((int) ($filters['per_page'] ?? 12));
             $paginator->setCollection(
                 $paginator->getCollection()->map(fn (CandidateNotification $notification) => $this->present($notification))
             );
@@ -104,7 +118,7 @@ class NotificationController extends CandidateController
     {
         try {
             $user = $this->candidate($request);
-            $notification = CandidateNotification::where('user_id', $user->id)->find($id);
+            $notification = $this->inbox($user->id)->find($id);
 
             if (! $notification) {
                 return response()->json([
@@ -163,7 +177,7 @@ class NotificationController extends CandidateController
     {
         try {
             $user = $this->candidate($request);
-            $notification = CandidateNotification::where('user_id', $user->id)->find($id);
+            $notification = $this->inbox($user->id)->find($id);
 
             if (! $notification) {
                 return response()->json([
@@ -172,7 +186,8 @@ class NotificationController extends CandidateController
                 ], 404);
             }
 
-            $notification->delete();
+            if ($notification->event_key) $notification->update(['dismissed_at'=>now(),'read_at'=>now()]);
+            else $notification->delete();
 
             return response()->json([
                 'success' => true,
@@ -215,11 +230,29 @@ class NotificationController extends CandidateController
 
         }
 
+        $message = $notification->message;
+        if (request()->is('api/v1/mobile/*') && in_array($notification->type,['interest_received','interest_accepted','interest_declined','profile_visit','profile_like'],true)) {
+            $items = request()->attributes->get('mobile.effective')['items'];
+            $id = $data['actor_profile_id'] ?? $data['profile_id'] ?? null;
+            $data = array_intersect_key($data,['interest_id'=>true]);
+            $actor = $id && isset($items['detail']) ? MobileProfileVisibility::apply(\App\Profile::where('status','active'),request())->find($id) : null;
+            $message = match($notification->type) {
+                'interest_received'=>'You received an interest request.',
+                'interest_accepted'=>'Your interest request was accepted.',
+                'interest_declined'=>'Your interest request was declined.',
+                default=>$message,
+            };
+            if ($actor && $actor->birth_date && \Illuminate\Support\Carbon::parse($actor->birth_date)->age >= ($this->profileGender($actor)==='groom'?21:18)
+                && $actor->user && \App\Support\AccessControl::accountAllowed($actor->user,'APP')) {
+                $data['actor_profile_id']=$actor->id;
+                if (isset($items['detail.gallery']) && ($photo=$actor->photoPath('profile_photo'))) $data['actor_photo_url']=$this->fileUrl($photo);
+            }
+        }
         return [
             'id' => $notification->id,
             'type' => $notification->type,
             'title' => $notification->title,
-            'message' => $notification->message,
+            'message' => $message,
             'data' => $data,
             'read' => $notification->read_at !== null,
             'read_at' => optional($notification->read_at)->toIso8601String(),
@@ -229,8 +262,12 @@ class NotificationController extends CandidateController
 
     private function generalUnreadQuery(int $userId)
     {
-        return CandidateNotification::where('user_id', $userId)
-            ->whereNull('read_at')
+        $query = $this->inbox($userId)->whereNull('read_at');
+        if (request()->is('api/v1/mobile/*')) {
+            return $query;
+        }
+
+        return $query
             ->whereRaw('LOWER(type) NOT LIKE ?', ['%interest%'])
             ->whereRaw('LOWER(type) NOT LIKE ?', ['%connect%']);
     }

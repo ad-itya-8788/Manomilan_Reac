@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use App\PaymentScreenshot;
 use App\Profile;
@@ -302,7 +304,7 @@ class PaymentController extends Controller
         $path = null;
 
         try {
-            $path = $data['payment_screenshot']->store('payment_screenshots', 'public');
+            $path = UploadStorage::store($data['payment_screenshot'], 'payment_screenshots');
 
             if (! $path) {
                 throw new \RuntimeException('The payment screenshot could not be stored.');
@@ -331,6 +333,7 @@ class PaymentController extends Controller
                 ]);
             });
 
+            $path = null;
             return response()->json([
                 'success' => true,
                 'message' => 'Payment screenshot uploaded successfully.',
@@ -397,7 +400,7 @@ class PaymentController extends Controller
 
         try {
             $payment = DB::transaction(function () use ($request, $user) {
-                $path = $request->file('screenshot')->store('payment_screenshots', 'public');
+                $path = UploadStorage::store($request->file('screenshot'), 'payment_screenshots');
 
                 return PaymentScreenshot::create([
                     'profile_id' => $user->profile_id,

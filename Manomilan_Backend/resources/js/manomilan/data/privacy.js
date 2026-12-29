@@ -46,7 +46,7 @@ export const PRIVACY_SECTIONS = [
       "We place both permanent and temporary cookies in your computer's hard drive.",
       "The cookies do not contain any of your personally identifiable information.",
       "If you choose to register on AaryansManomilan.com, we collect information like address, mobile number and e-mail address.",
-      "If you choose to post messages on our message boards, chat rooms or other message areas or leave feedback, AaryansManomilan will collect that information which is provided by you.",
+      "If you choose to leave feedback, AaryansManomilan will collect that information which is provided by you.",
       "We retain this information as necessary to resolve disputes, provide customer support and troubleshoot problems as permitted by law.",
       "If you send us personal correspondence, such as emails or letters, or if other users or third parties send us correspondence about your activities or postings on the Website, we may collect such information into a file specified to you.",
       "We collect personally identifiable information (email address, name, phone number, credit card / debit card / other payment instrument details, etc.) from you when you provide such information to us.",

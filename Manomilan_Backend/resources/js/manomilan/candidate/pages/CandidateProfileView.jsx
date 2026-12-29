@@ -1,3 +1,4 @@
+import ProfileLike from "../components/ProfileLike";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -11,6 +12,7 @@ import { useToasts } from "../useToasts";
 import "./CandidateProfileView.css";
 
 const value = (item) => text(item) ? item : null;
+const isVideoUrl = (url) => /\.(mp4|mov|webm|m4v|3gp|3g2|avi|mkv|mpeg|mpg|ogv)(?:$|[?#])/i.test(String(url || ""));
 
 export default function CandidateProfileView({ params = {} }) {
   const { id } = params;
@@ -55,12 +57,14 @@ export default function CandidateProfileView({ params = {} }) {
   }, [candidate]);
 
   useEffect(() => {
-    if (!slideshow || photos.length < 2) return undefined;
+    if (!slideshow || photos.length < 2 || isVideoUrl(photos[activePhotoIndex])) return undefined;
     const timer = window.setInterval(() => {
-      setActivePhotoIndex((current) => (current + 1) % photos.length);
+      const nextIndex = (activePhotoIndex + 1) % photos.length;
+      setActivePhotoIndex(nextIndex);
+      if (isVideoUrl(photos[nextIndex])) setSlideshow(false);
     }, 2500);
     return () => window.clearInterval(timer);
-  }, [photos.length, slideshow]);
+  }, [activePhotoIndex, photos, slideshow]);
 
   useEffect(() => {
     if (!slideshowFullscreen) return undefined;
@@ -227,6 +231,7 @@ export default function CandidateProfileView({ params = {} }) {
                   {candidate.city ? <span><MapPin size={15} /> {candidate.city}</span> : null}
                 </div>
               </div>
+              <ProfileLike profile={candidate} />
               <button
                 type="button"
                 className={`cnd-btn cnd-btn-primary cnd-profile-interest ${candidate.interest_id ? "done" : ""}`}
@@ -248,7 +253,7 @@ export default function CandidateProfileView({ params = {} }) {
             {photos.length ? (
               <section className="cnd-card cnd-profile-section">
                 <div className="cnd-profile-photo-heading">
-                  <h2>Photos</h2>
+                  <h2>Photos &amp; videos</h2>
                   {photos.length > 1 ? (
                     <button
                       type="button"
@@ -268,7 +273,7 @@ export default function CandidateProfileView({ params = {} }) {
                   ) : null}
 
                   {slideshowFullscreen && photos.length ? (
-                    <div className="cnd-photo-slideshow" role="dialog" aria-modal="true" aria-label="Photo slideshow">
+                    <div className="cnd-photo-slideshow" role="dialog" aria-modal="true"                     aria-label="Media slideshow">
                       <div className="cnd-photo-slideshow-top">
                         <span>{activePhotoIndex + 1} / {photos.length}</span>
                         <button type="button" onClick={closeSlideshow} aria-label="Close slideshow">
@@ -283,11 +288,23 @@ export default function CandidateProfileView({ params = {} }) {
                       >
                         <ChevronLeft size={30} />
                       </button>
-                      <img
-                        className="cnd-photo-slideshow-image"
-                        src={photos[Math.min(activePhotoIndex, photos.length - 1)]}
-                        alt={`${candidate.full_name || "Candidate"} photo ${activePhotoIndex + 1}`}
-                      />
+                      {isVideoUrl(photos[Math.min(activePhotoIndex, photos.length - 1)])
+                        ? (
+                          <video
+                            className="cnd-photo-slideshow-image"
+                            src={photos[Math.min(activePhotoIndex, photos.length - 1)]}
+                            controls
+                            playsInline
+                            preload="metadata"
+                          />
+                        )
+                        : (
+                          <img
+                            className="cnd-photo-slideshow-image"
+                            src={photos[Math.min(activePhotoIndex, photos.length - 1)]}
+                            alt={`${candidate.full_name || "Candidate"} photo ${activePhotoIndex + 1}`}
+                          />
+                        )}
                       <button
                         type="button"
                         className="cnd-photo-slideshow-arrow cnd-photo-slideshow-next"
@@ -308,11 +325,23 @@ export default function CandidateProfileView({ params = {} }) {
                   ) : null}
                 </div>
                 <div className="cnd-profile-carousel">
-                  <img
-                    className="cnd-profile-carousel-image"
-                    src={photos[Math.min(activePhotoIndex, photos.length - 1)]}
-                    alt={`${candidate.full_name || "Candidate"} photo ${activePhotoIndex + 1}`}
-                  />
+                  {isVideoUrl(photos[Math.min(activePhotoIndex, photos.length - 1)])
+                    ? (
+                      <video
+                        className="cnd-profile-carousel-image"
+                        src={photos[Math.min(activePhotoIndex, photos.length - 1)]}
+                        controls
+                        playsInline
+                        preload="metadata"
+                      />
+                    )
+                    : (
+                      <img
+                        className="cnd-profile-carousel-image"
+                        src={photos[Math.min(activePhotoIndex, photos.length - 1)]}
+                        alt={`${candidate.full_name || "Candidate"} photo ${activePhotoIndex + 1}`}
+                      />
+                    )}
                   {photos.length > 1 ? (
                     <>
                       <button
@@ -350,7 +379,9 @@ export default function CandidateProfileView({ params = {} }) {
                         aria-label={`Show photo ${index + 1}`}
                         key={`${photo}-${index}`}
                       >
-                        <img src={photo} alt="" loading="lazy" decoding="async" />
+                        {isVideoUrl(photo)
+                          ? <video src={photo} muted preload="metadata" />
+                          : <img src={photo} alt="" loading="lazy" decoding="async" />}
                       </button>
                     ))}
                   </div>

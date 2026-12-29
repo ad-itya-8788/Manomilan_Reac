@@ -3,7 +3,8 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
-  base: "/build/",
+  // Resolve lazy registration assets from the actual deployment directory.
+  base: "./",
   publicDir: false,
   build: {
     outDir: "public/build",

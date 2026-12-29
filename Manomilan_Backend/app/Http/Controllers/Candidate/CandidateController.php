@@ -4,12 +4,14 @@ namespace App\Http\Controllers\Candidate;
 
 use App\DocumentVerification;
 use App\Http\Controllers\Controller;
-use App\ProfileMelavaRegistration;
 use App\Models\CandidateNotification;
 use App\Models\User;
 use App\Preference;
 use App\Profile;
+use App\ProfileMelavaRegistration;
 use App\ProfilePartnerPreference;
+use App\Support\MobilePublicProfile;
+use App\Support\MobileProfileVisibility;
 use App\Support\SchemaState;
 use App\UserInterest;
 use Carbon\Carbon;
@@ -118,7 +120,7 @@ abstract class CandidateController extends Controller
     protected function presentOwnProfile(Profile $profile, User $user): array
     {
         $profile->loadMissing(['familyDetails', 'educations', 'employments', 'religionDetails', 'profileDocuments']);
-        $profile->calculateCompletionPercentage();
+        $completion = $profile->completionReport();
         $verification = DocumentVerification::where('profile_id', $profile->id)->first();
         $preference = $user->preference ?: $profile->partnerPreferences;
 
@@ -200,7 +202,8 @@ abstract class CandidateController extends Controller
             'mobile' => $profile->phone ?: $user->username,
             'city' => $this->profileCity($profile),
             'verification_status' => $profile->verification_status ?: $profile->profileVerificationStatus,
-            'profile_completion' => (int) $profile->profile_completion,
+            'profile_completion' => $completion['percentage'],
+            'completion_sections' => $completion['sections'],
             'created_at' => optional($profile->created_at)->toIso8601String(),
             'details' => $this->profileDetails($profile),
             'has_education' => filled($profile->educations?->first()?->degree_name) || filled($profile->employments?->first()?->profession),
@@ -230,7 +233,14 @@ abstract class CandidateController extends Controller
         $employment = $profile->employments?->sortByDesc('id')->first();
         $religion = $profile->religionDetails;
 
+        // Share one indexed lookup across cards, details and interest lists in this request.
+        $attributes = request()->attributes;
+        if (! $attributes->has('candidate.likes')) {
+            $attributes->set('candidate.likes', \Illuminate\Support\Facades\DB::table('profile_likes')
+                ->where('user_id', request()->user()->id)->pluck('profile_id')->flip());
+        }
         $public = array_merge([
+            'liked' => $attributes->get('candidate.likes')->has($profile->id),
             'id' => $profile->id,
             'registration_number' => $profile->registration_number ?: $profile->reg_id,
             'profile_id' => $profile->profile_id ?: $profile->reg_id,
@@ -277,13 +287,7 @@ abstract class CandidateController extends Controller
         if (request()->is('api/v1/mobile/*')) {
             // Mobile is an allowlisted contract: never send reference contacts,
             // medical records, exact addresses or identity documents to matches.
-            return \Illuminate\Support\Arr::only($public, [
-                'id', 'registration_number', 'profile_id', 'full_name', 'first_name',
-                'photo_url', 'gender', 'age', 'height', 'city', 'religion', 'caste',
-                'marital_status', 'mother_tongue', 'education', 'degree', 'profession',
-                'about', 'verification_status', 'verified', 'full_body_photo_url',
-                'half_body_photo_url', 'selfie_photo_url', 'additional_photo_urls',
-            ]);
+            return MobilePublicProfile::fromArray($public);
         }
 
         return $public;
@@ -291,134 +295,12 @@ abstract class CandidateController extends Controller
 
     protected function presentPreference(Preference|ProfilePartnerPreference|null $preference): ?array
     {
-        if (! $preference) {
-            return null;
-        }
-
-        return [
-            'preferred_religion' => $preference->preferred_religion,
-            'preferred_caste' => $preference->preferred_caste,
-            'preferred_sub_caste' => $preference->preferred_sub_caste,
-            'age_from' => $preference->age_from,
-            'age_to' => $preference->age_to,
-            'height_from' => $preference->height_from,
-            'height_to' => $preference->height_to,
-            'preferred_education' => $preference->preferred_education,
-            'preferred_working_field' => $preference->preferred_working_field,
-            'working_partner' => $preference->working_partner,
-            'expected_income' => $preference->expected_income,
-            'family_type' => $preference->family_type,
-            'financial_background' => $preference->financial_background,
-            'family_values' => $preference->family_values,
-            'preferred_location' => $preference->preferred_location,
-            'preferred_country' => $preference->preferred_country,
-            'preferred_state' => $preference->preferred_state,
-            'preferred_city' => $preference->preferred_city,
-            'other_expectations' => $preference->other_expectations,
-        ];
+        return \App\Services\ProfileCompletion::presentPreference($preference);
     }
 
     protected function profileDetails(Profile $profile): array
     {
-        $profile->loadMissing(['familyDetails', 'educations', 'employments', 'religionDetails']);
-        $addresses = is_array($profile->addresses) ? $profile->addresses : [];
-        $metadata = is_array($addresses['metadata'] ?? null) ? $addresses['metadata'] : [];
-        $current = is_array($addresses['current'] ?? null) ? $addresses['current'] : [];
-        $permanent = is_array($addresses['permanent'] ?? null) ? $addresses['permanent'] : [];
-        $reference = is_array($addresses['reference'] ?? null) ? $addresses['reference'] : [];
-        $religion = $profile->religionDetails;
-        $family = $profile->familyDetails;
-        $education = $profile->educations?->sortBy('id')->values() ?? collect();
-        $employment = $profile->employments?->sortByDesc('id')->first();
-
-        return [
-            'religion' => $religion?->religion,
-            'caste' => $religion?->caste,
-            'sub_caste' => $religion?->sub_caste,
-            'marital_status' => $metadata['marital_status'] ?? $profile->marital_status,
-            'height' => $profile->height_cm,
-            'weight' => $profile->weight_kg,
-            'having_specs_lenses' => $metadata['having_specs_lenses']
-                ?? ($profile->has_spectacles ? 'Specs' : 'None'),
-            'blood_group' => $profile->blood_group,
-            'mother_tongue' => $profile->mother_tongue,
-            'language' => is_array($profile->languages) ? implode(', ', $profile->languages) : $profile->languages,
-            'special_cases' => $profile->special_cases,
-            'source_of_information' => $metadata['source_of_information'] ?? $profile->source_of_information,
-            'reference_name' => $reference['name'] ?? null,
-            'reference_relation' => $reference['relation'] ?? null,
-            'reference_contact' => $reference['contact'] ?? null,
-            'reference_address' => $reference['address'] ?? null,
-            'reference_email' => $reference['email'] ?? null,
-            'about' => $profile->about_me,
-            'address' => $current['address'] ?? null,
-            'permanent_address' => $permanent['address'] ?? null,
-            'country' => $current['country'] ?? null,
-            'state' => $current['state'] ?? null,
-            'district' => $current['district'] ?? null,
-            'city' => $current['city'] ?? null,
-            'taluka' => $current['taluka'] ?? null,
-            'village' => $current['village'] ?? null,
-            'pincode' => $current['pincode'] ?? null,
-            'education' => $education->get(0)?->education_level ?: $education->get(0)?->degree_name,
-            'degree' => $education->get(0)?->degree_name,
-            'degree_2' => $education->get(1)?->degree_name,
-            'specialisation' => $education->get(0)?->specialization,
-            'specialisation_2' => $education->get(1)?->specialization,
-            'specialisations' => $education
-                ->pluck('specialization')
-                ->filter(fn ($value) => filled($value))
-                ->values()
-                ->all(),
-            'college' => $education->get(0)?->university_name ?: $education->get(0)?->college_name,
-            'additional_education' => $education->get(0)?->additional_qualification,
-            'additional_education_2' => $education->get(1)?->additional_qualification,
-            'additional_qualifications' => $education
-                ->pluck('additional_qualification')
-                ->filter(fn ($value) => filled($value))
-                ->values()
-                ->all(),
-            'city_of_education' => $education->get(0)?->education_city,
-            'profession' => $employment?->profession,
-            'field_of_working' => $employment?->working_field,
-            'organisation' => $employment?->organisation_name,
-            'professional_city' => $employment?->employment_city,
-            'designation' => $employment?->designation,
-            'length_of_employment' => $employment?->employment_duration,
-            'monthly_income' => $employment?->monthly_income ?? $profile->monthly_income,
-            'annual_income' => $employment?->annual_income ?? $profile->annual_income,
-            'has_medical_history' => $profile->has_medical_history ? 'Yes' : 'No',
-            'personal_medical_history' => $profile->personal_medical_history,
-            'current_medical_problems' => $profile->current_medical_problems,
-            'medications' => $profile->medications,
-            'father_name' => $family?->father_name,
-            'father_alive' => $family?->father_status === 'Alive' ? 'Yes' : ($family?->father_status === 'Deceased' ? 'No' : null),
-            'father_occupation' => $family?->father_occupation,
-            'father_contact' => $family?->father_contact,
-            'father_native_place' => $family?->father_native_place,
-            'mother_name' => $family?->mother_name,
-            'mother_alive' => $family?->mother_status === 'Alive' ? 'Yes' : ($family?->mother_status === 'Deceased' ? 'No' : null),
-            'mother_occupation' => $family?->mother_occupation,
-            'mother_contact' => $family?->mother_contact,
-            'mother_native_place' => $family?->mother_native_place,
-            'brothers' => $family?->brothers_count,
-            'brothers_married' => $family?->married_brothers_count,
-            'sisters' => $family?->sisters_count,
-            'sisters_married' => $family?->married_sisters_count,
-            'parents_intercaste_marriage' => $family?->parents_intercaste_marriage ? 'Yes' : 'No',
-            'parents_different_caste' => $family?->parents_different_caste_details,
-            'family_values' => $family?->family_values,
-            'family_financial_status' => $family?->family_financial_status,
-            'family_annual_income' => $family?->family_annual_income,
-            'profile_creator_name' => $profile->profile_creator_name ?: ($metadata['profile_creator_name'] ?? null),
-            'profile_creator_relation' => $profile->creator_relation ?: ($metadata['profile_creator_relation'] ?? null),
-            'place_of_birth' => $profile->birth_place,
-            'time_of_birth' => $profile->birth_time,
-            'birth_time_ampm' => $metadata['birth_time_ampm'] ?? null,
-            'horoscope_caste' => $metadata['horoscope_caste'] ?? null,
-            'horoscope_sub_caste' => $metadata['horoscope_sub_caste'] ?? null,
-            'horoscope_dob' => $metadata['horoscope_dob'] ?? null,
-        ];
+        return \App\Services\ProfileCompletion::profileDetails($profile);
     }
 
     protected function presentInterest(UserInterest $interest, string $direction, Profile $me, ?Preference $preference): array
@@ -427,6 +309,9 @@ abstract class CandidateController extends Controller
             ? $interest->user?->profile
             : $interest->profile;
 
+        if(request()->is('api/v1/mobile/*') && $otherProfile && ($otherProfile->status !== 'active' || !$otherProfile->birth_date || Carbon::parse($otherProfile->birth_date)->age < ($this->profileGender($otherProfile)==='groom'?21:18) || !MobileProfileVisibility::allows($otherProfile, request()))){
+            return ['id'=>$interest->id,'status'=>strtolower((string)$interest->status),'direction'=>$direction,'profile'=>null];
+        }
         $payload = [
             'id' => $interest->id,
             'status' => strtolower((string) ($interest->status ?: 'pending')) === 'rejected'
@@ -587,10 +472,13 @@ abstract class CandidateController extends Controller
             return $path;
         }
 
-        $path = ltrim($path, '/');
+        $path = preg_replace('#^storage/#', '', ltrim($path, '/'));
 
-        if (str_starts_with($path, 'profile_documents/')
-            || str_starts_with($path, 'profile_photos/')) {
+        if ($mediaType === 'document' && \App\Services\UploadStorage::disk($path) === 'local') {
+            return \App\Services\UploadStorage::preview($path);
+        }
+
+        if (str_starts_with($path, 'profile_photos/')) {
             return Storage::disk('public')->url($path);
         }
 
@@ -608,7 +496,9 @@ abstract class CandidateController extends Controller
             return url($path);
         }
 
-        return url('storage/'.$path);
+        return $mediaType === 'document'
+            ? \App\Services\UploadStorage::preview($path)
+            : url('storage/'.$path);
     }
 
     protected function normalizePathList($value): array

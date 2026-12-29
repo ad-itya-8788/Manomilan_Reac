@@ -194,6 +194,22 @@
 .pf-toast.success { background: var(--pf-green); }
 .pf-toast.error { background: var(--pf-red); }
 
+.pf-action-tooltip {
+  position: fixed;
+  z-index: 2200;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 7px;
+  background: #351d2a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 15%);
+}
+
 /* ---------- Smaller screens: let the page scroll normally ---------- */
 @media (max-width: 900px) {
   .pf-page { height: auto; min-height: 0; }

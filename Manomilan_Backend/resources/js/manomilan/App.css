@@ -625,6 +625,16 @@ button { background: none; border: 0; padding: 0; font: inherit; color: inherit;
 }
 
 /* Keep layout dimensions stable while the first route chunk loads. */
+.app-admin-loading {
+  min-height: 100dvh;
+  background: #f4edf0;
+}
+
+.app-admin-loading .app-loading {
+  min-height: 100dvh;
+  background: #fff;
+}
+
 .app-loading {
   min-height: 60vh;
   max-width: 72rem;

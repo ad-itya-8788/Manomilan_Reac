@@ -1,565 +1,1500 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Boxes, Download, Edit3, History, KeyRound, LoaderCircle, Plus, RefreshCw, Save, Search, ShieldCheck, Trash2, UserCheck, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { request } from "../../api";
 import AdminLayout from "../components/AdminLayout";
-import AdminStats from "../components/AdminStats";
-import { download, request } from "../../api";
-import "../components/admin-ui.css";
+import RoleEditor from "../components/system/RoleEditor";
+import UserEditor from "../components/system/UserEditor";
+import AccessEditor from "../components/system/AccessEditor";
+import {
+    Dialog,
+    Empty,
+    Pager,
+    PlatformBadge,
+    PlatformFilter,
+    SearchBox,
+    Skeleton,
+    Status,
+    actionName,
+    dateLabel,
+} from "../components/system/Shared";
 import "./system-management.css";
-
-const TABS = ["Roles", "Modules", "Permissions", "User access", "Audit log"];
-
-const STAT_META = {
-  roles: { label: "Roles", icon: ShieldCheck, tone: "teal" },
-  modules: { label: "Modules", icon: Boxes, tone: "blue" },
-  active_users: { label: "Active Users", icon: UserCheck, tone: "green" },
-  assigned_permissions: { label: "Assigned Permissions", icon: KeyRound, tone: "magenta" },
-  audit_activities: { label: "Audit Activities", icon: History, tone: "amber" },
-};
-
-const messageFrom = (error) =>
-  error?.status === 403 ? "You do not have permission to manage system settings." : error?.message || "Request failed.";
-
+import {
+    Users,
+    ShieldCheck,
+    Boxes,
+    KeyRound,
+    UserCog,
+    History,
+    Settings,
+    UserPlus,
+    Pencil,
+    MoreHorizontal,
+    RefreshCw,
+} from "lucide-react";
+const tabs = [
+    "Overview",
+    "Users",
+    "Roles",
+    "Modules",
+    "Permissions",
+    "User Access",
+    "Audit Logs",
+    "Security Settings",
+];
+const icons = [Users, ShieldCheck, Boxes, KeyRound, UserCog, History, Settings];
+const metrics = [
+    ["total_users", "Total Users"],
+    ["roles", "Total Roles"],
+    ["modules", "Total Modules"],
+    ["permissions", "Total Permissions"],
+];
+const initial = { q: "", platform: "", page: 1 };
+const qs = (values) =>
+    new URLSearchParams(
+        Object.entries(values).filter(([, v]) => v !== "" && v != null),
+    ).toString();
 export default function SystemManagement() {
-  const [activeTab, setActiveTab] = useState(TABS[0]);
-  const [snapshot, setSnapshot] = useState(null);
-  const [selectedRole, setSelectedRole] = useState("");
-  const [permissionModules, setPermissionModules] = useState([]);
-  const [permissionLastUpdated, setPermissionLastUpdated] = useState(null);
-  const [users, setUsers] = useState([]);
-  const [usersLoading, setUsersLoading] = useState(false);
-  const [auditLogs, setAuditLogs] = useState([]);
-  const [auditMeta, setAuditMeta] = useState(null);
-  const [auditActions, setAuditActions] = useState([]);
-  const [query, setQuery] = useState("");
-  const [auditFilters, setAuditFilters] = useState({ q: "", action: "", module_id: "", from: "", to: "", page: "1" });
-  const [roleForm, setRoleForm] = useState({ name: "", user_type: "" });
-  const [moduleForm, setModuleForm] = useState({ module_name: "", description: "", route: "", frontend_routes: "", icon: "", api_prefixes: "" });
-  const [editingRole, setEditingRole] = useState(null);
-  const [editRoleForm, setEditRoleForm] = useState({ name: "", user_type: "" });
-  const [editingModule, setEditingModule] = useState(null);
-  const [editModuleForm, setEditModuleForm] = useState({ module_name: "", description: "", route: "", frontend_routes: "", icon: "", api_prefixes: "" });
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
-
-  const loadSnapshot = useCallback(async ({ showLoading = true } = {}) => {
-    if (showLoading) setLoading(true);
-    setError("");
-    try {
-      const response = await request("/system");
-      setSnapshot(response.data);
-      setSelectedRole((current) => current || String(response.data.roles?.[0]?.id || ""));
-    } catch (requestError) {
-      setError(messageFrom(requestError));
-    } finally {
-      if (showLoading) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const timer = window.setTimeout(loadSnapshot, 0);
-    return () => window.clearTimeout(timer);
-  }, [loadSnapshot]);
-
-  const loadRolePermissions = useCallback(async () => {
-    if (!selectedRole) return;
-    try {
-      const response = await request(`/system/roles/${selectedRole}/permissions`);
-      if (!Array.isArray(response.data?.modules)) {
-        throw new Error("The role permissions response is invalid. Refresh and try again.");
-      }
-      setPermissionModules(response.data.modules);
-      setPermissionLastUpdated(response.data.last_updated_at || null);
-    } catch (requestError) {
-      setError(messageFrom(requestError));
-    }
-  }, [selectedRole]);
-
-  useEffect(() => {
-    if (activeTab !== "Permissions") return undefined;
-    const timer = window.setTimeout(loadRolePermissions, 0);
-    return () => window.clearTimeout(timer);
-  }, [activeTab, loadRolePermissions]);
-
-  const loadUsers = useCallback(async (searchTerm = "") => {
-    setUsersLoading(true);
-    try {
-      const search = searchTerm.trim();
-      const response = await request(`/system/users${search ? `?q=${encodeURIComponent(search)}` : ""}`);
-      if (!Array.isArray(response.data?.data)) {
-        throw new Error("The users response is invalid. Refresh and try again.");
-      }
-      setUsers(response.data.data);
-    } catch (requestError) {
-      setError(messageFrom(requestError));
-    } finally {
-      setUsersLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (activeTab !== "User access") return undefined;
-    const timer = window.setTimeout(loadUsers, 0);
-    return () => window.clearTimeout(timer);
-  }, [activeTab, loadUsers]);
-
-  const loadAudit = useCallback(async () => {
-    const params = new URLSearchParams(
-      Object.entries(auditFilters).filter(([, value]) => value),
-    );
-    try {
-      const response = await request(`/system/audit-logs${params.size ? `?${params}` : ""}`);
-      setAuditLogs((current) => Number(auditFilters.page) > 1
-        ? [...current, ...(response.data.data || [])]
-        : response.data.data || []);
-      setAuditMeta(response.data);
-      setAuditActions(response.filters?.actions || []);
-    } catch (requestError) {
-      setError(messageFrom(requestError));
-    }
-  }, [auditFilters]);
-
-  useEffect(() => {
-    if (activeTab !== "Audit log") return undefined;
-    const timer = window.setTimeout(loadAudit, 0);
-    return () => window.clearTimeout(timer);
-  }, [activeTab, loadAudit]);
-
-  const permissionGrants = useMemo(
-    () => permissionModules.map((module) => ({
-      module_id: module.id,
-      actions: [...new Set(
-        module.permissions
-          .filter((permission) => permission.granted)
-          .map((permission) => permission.key),
-      )],
-    })),
-    [permissionModules],
-  );
-
-  const statItems = useMemo(
-    () => Object.entries(snapshot?.statistics || {}).map(([key, value]) => ({
-      key,
-      label: STAT_META[key]?.label || key.replaceAll("_", " "),
-      value,
-      icon: STAT_META[key]?.icon,
-      tone: STAT_META[key]?.tone || "slate",
-    })),
-    [snapshot],
-  );
-
-  const run = async (operation, successMessage) => {
-    setSaving(true);
-    setError("");
-    setNotice("");
-    try {
-      await operation();
-      setNotice(successMessage);
-      await loadSnapshot({ showLoading: false });
-    } catch (requestError) {
-      setError(messageFrom(requestError));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const createRole = (event) => {
-    event.preventDefault();
-    run(async () => {
-      const response = await request("/system/roles", { method: "POST", body: roleForm });
-      setRoleForm({ name: "", user_type: "" });
-      setSelectedRole(String(response.data.id));
-    }, "Role created.");
-  };
-
-  const createModule = (event) => {
-    event.preventDefault();
-    run(async () => {
-      await request("/system/modules", {
-        method: "POST",
-        body: {
-          ...moduleForm,
-          frontend_routes: moduleForm.frontend_routes.split(",").map((route) => route.trim()).filter(Boolean),
-          api_prefixes: moduleForm.api_prefixes.split(",").map((prefix) => prefix.trim()).filter(Boolean),
-        },
-      });
-      setModuleForm({ module_name: "", description: "", route: "", frontend_routes: "", icon: "", api_prefixes: "" });
-    }, "Module created.");
-  };
-
-  const togglePermission = (moduleId, permissionKey, checked) => {
-    setPermissionModules((modules) => modules.map((module) => module.id !== moduleId
-      ? module
-      : {
-          ...module,
-          permissions: module.permissions.map((permission) => permission.key === permissionKey
-            ? { ...permission, granted: checked }
-            : permission),
+    const [tab, setTab] = useState(tabs[1]),
+        [snapshot, setSnapshot] = useState(null),
+        [filters, setFilters] = useState(initial);
+    const [records, setRecords] = useState(null),
+        [loading, setLoading] = useState(false),
+        [busy, setBusy] = useState(false);
+    const [error, setError] = useState(""),
+        [notice, setNotice] = useState(""),
+        [revision, setRevision] = useState(0);
+    const [editor, setEditor] = useState(null),
+        [dialog, setDialog] = useState(null),
+        [password, setPassword] = useState("");
+    const [selected, setSelected] = useState([]),
+        [security, setSecurity] = useState(null);
+    useEffect(() => {
+        let active = true;
+        request("/system", { cacheBypass: true })
+            .then((r) => {
+                if (active) {
+                    setSnapshot(r.data);
+                    setError("");
+                }
+            })
+            .catch((e) => {
+                if (active) setError(e.message);
+            });
+        return () => {
+            active = false;
+        };
+    }, [revision]);
+    useEffect(() => {
+        const endpoint = [tabs[1], tabs[5]].includes(tab)
+            ? "/system/users"
+            : tab === tabs[6]
+              ? "/system/audit-logs"
+              : tab === tabs[7]
+                ? "/system/security"
+                : null;
+        if (!endpoint) return;
+        let active = true;
+        setLoading(true);
+        const timer = setTimeout(
+            () =>
+                request(`${endpoint}?${qs(filters)}`, { cacheBypass: true })
+                    .then((r) => {
+                        if (active) {
+                            if (tab === tabs[7]) setSecurity(r.data);
+                            else setRecords(r.data);
+                        }
+                    })
+                    .catch((e) => {
+                        if (active) setError(e.message);
+                    })
+                    .finally(() => {
+                        if (active) setLoading(false);
+                    }),
+            180,
+        );
+        return () => {
+            active = false;
+            clearTimeout(timer);
+        };
+    }, [tab, filters, revision]);
+    const run = async (work, message) => {
+        setBusy(true);
+        setError("");
+        setNotice("");
+        try {
+            await work();
+            setRevision((v) => v + 1);
+            setNotice(message);
+            window.dispatchEvent(new Event("admin:permissions-updated"));
+            return true;
+        } catch (e) {
+            setError(e.message);
+            return false;
+        } finally {
+            setBusy(false);
+        }
+    };
+    const changeTab = (value) => {
+        setTab(value);
+        setEditor(null);
+        setFilters(initial);
+        setRecords(null);
+        setSelected([]);
+        setError("");
+        setNotice("");
+    };
+    const filter = (key, value) => {
+        setFilters((v) => ({
+            ...v,
+            [key]: value,
+            page: key === "page" ? value : 1,
         }));
-  };
-
-  const toggleModulePermissions = (module, checked) => {
-    setPermissionModules((modules) => modules.map((item) => item.id !== module.id
-      ? item
-      : { ...item, permissions: item.permissions.map((permission) => ({ ...permission, granted: checked })) }));
-  };
-
-  const savePermissions = () => {
-    if (!window.confirm("Save these permissions for the selected role?")) return;
-    run(
-      async () => {
-        await request(`/system/roles/${selectedRole}/permissions`, {
-          method: "PUT",
-          body: { permissions: permissionGrants },
+        setSelected([]);
+    };
+    const back = (dirty) =>
+        dirty
+            ? setDialog({
+                  title: "Discard unsaved changes?",
+                  content: "Saved permissions will remain in effect.",
+                  confirm: () => {
+                      setEditor(null);
+                      setDialog(null);
+                  },
+              })
+            : setEditor(null);
+    const history = (id) => {
+        changeTab(tabs[6]);
+        setFilters({ ...initial, user_id: id });
+    };
+    const confirm = (title, content, work, message) =>
+        setDialog({
+            title,
+            content,
+            confirm: async () => {
+                if (await run(work, message)) setDialog(null);
+            },
         });
-        window.dispatchEvent(new Event("admin:permissions-updated"));
-      },
-      "Role permissions saved.",
+    const revoke = (user) =>
+        confirm(
+            "Revoke active sessions?",
+            `${user.name} will need to sign in again on all devices.`,
+            () =>
+                request(`/system/users/${user.id}/revoke-sessions`, {
+                    method: "POST",
+                }),
+            "Sessions revoked.",
+        );
+    const reset = (user) => {
+        setPassword("");
+        setDialog({
+            title: `Reset password for ${user.name}`,
+            resetUser: user,
+        });
+    };
+    const roles = snapshot?.roles || [],
+        modules = snapshot?.modules || [];
+    const matching = (rows) =>
+        rows.filter(
+            (r) =>
+                `${r.name || r.module_name} ${r.description || ""}`
+                    .toLowerCase()
+                    .includes(filters.q.toLowerCase()) &&
+                (!filters.platform ||
+                    r.platform === filters.platform ||
+                    r.platforms?.includes(filters.platform)),
+        );
+    const table = (headers, rows) => (
+        <div className="sys-table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        {headers.map((h, i) => (
+                            <th key={i}>{h}</th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+            {!rows.length && <Empty />}
+        </div>
     );
-  };
-
-  const assignRole = (userId, roleId) => {
-    run(
-      () => request(`/system/users/${userId}/role`, { method: "PATCH", body: { role_id: Number(roleId) } }),
-      "User role updated.",
-    ).then(() => loadUsers(query));
-  };
-
-  const searchUsers = (event) => {
-    event.preventDefault();
-    loadUsers(query);
-  };
-
-  const updateModuleStatus = (module) => run(
-    () => request(`/system/modules/${module.id}`, {
-      method: "PUT",
-      body: { status: !module.status },
-    }),
-    "Module status updated.",
-  );
-
-  const updateRoleStatus = (role) => run(
-    () => request(`/system/roles/${role.id}`, {
-      method: "PUT",
-      body: { is_active: !role.is_active },
-    }),
-    "Role status updated.",
-  );
-
-  const updateRoleDetails = (event) => {
-    event.preventDefault();
-    run(() => request(`/system/roles/${editingRole.id}`, {
-      method: "PUT",
-      body: editRoleForm,
-    }), "Role updated.").then(() => setEditingRole(null));
-  };
-
-  const updateModuleDetails = (event) => {
-    event.preventDefault();
-    run(() => request(`/system/modules/${editingModule.id}`, {
-      method: "PUT",
-      body: {
-        ...editModuleForm,
-        frontend_routes: editModuleForm.frontend_routes.split(",").map((route) => route.trim()).filter(Boolean),
-        api_prefixes: editModuleForm.api_prefixes.split(",").map((prefix) => prefix.trim()).filter(Boolean),
-      },
-    }), "Module updated.").then(() => setEditingModule(null));
-  };
-
-  const removeRole = (role) => {
-    if (!window.confirm(`Delete the role “${role.name}”?`)) return;
-    run(() => request(`/system/roles/${role.id}`, { method: "DELETE" }), "Role deleted.");
-  };
-
-  const removeModule = (module) => {
-    if (!window.confirm(`Delete the module “${module.module_name}”?`)) return;
-    run(() => request(`/system/modules/${module.id}`, { method: "DELETE" }), "Module deleted.");
-  };
-
-  const applyAuditFilters = (event) => {
-    event.preventDefault();
-    setAuditLogs([]);
-    setAuditFilters((filters) => ({ ...filters, page: "1" }));
-  };
-
-  return (
-    <AdminLayout currentPath="/admin/system-management" contentClassName="sm-content">
-      <div className="sm-page adm-ui">
-        <header className="sm-heading">
-          <div>
-            <h1>System Management</h1>
-            <p>Manage roles, module permissions, user access, and audit history.</p>
-          </div>
-          <button type="button" className="sm-button" onClick={loadSnapshot} disabled={loading}>
-            <RefreshCw size={16} /> Refresh
-          </button>
-        </header>
-
-        {error ? <div className="sm-alert error" role="alert">{error}</div> : null}
-        {notice ? <div className="sm-alert success" role="status">{notice}</div> : null}
-        {loading ? <div className="sm-empty">Loading system settings…</div> : null}
-
-        {snapshot ? (
-          <>
-            <AdminStats items={statItems} label="System statistics" />
-
-            <nav className="sm-tabs" aria-label="System management sections">
-              {TABS.map((tab) => (
-                <button
-                  type="button"
-                  key={tab}
-                  className={activeTab === tab ? "active" : ""}
-                  onClick={() => { setActiveTab(tab); setError(""); setNotice(""); }}
-                >
-                  {tab}
-                </button>
-              ))}
-            </nav>
-
-            {activeTab === "Roles" ? (
-              <section className="sm-panel">
-                <h2>Roles</h2>
-                <form className="sm-form inline" onSubmit={createRole}>
-                  <label>Role name<input value={roleForm.name} onChange={(event) => setRoleForm({ ...roleForm, name: event.target.value })} required /></label>
-                  <label>Role code<input value={roleForm.user_type} onChange={(event) => setRoleForm({ ...roleForm, user_type: event.target.value })} required /></label>
-                  <button className="sm-button primary" disabled={saving}><Plus size={16} /> Add role</button>
-                </form>
-                {editingRole ? (
-                  <form className="sm-form inline" onSubmit={updateRoleDetails}>
-                    <label>Role name<input value={editRoleForm.name} onChange={(event) => setEditRoleForm({ ...editRoleForm, name: event.target.value })} required /></label>
-                    <label>Role code<input value={editRoleForm.user_type} onChange={(event) => setEditRoleForm({ ...editRoleForm, user_type: event.target.value })} required /></label>
-                    <button className="sm-button primary" disabled={saving}><Save size={16} /> Save role</button>
-                    <button type="button" className="sm-button" onClick={() => setEditingRole(null)}>Cancel</button>
-                  </form>
-                ) : null}
-                <div className="sm-table-wrap">
-                  <table className="sm-table">
-                    <thead><tr><th>Role</th><th>Code</th><th>Users</th><th>Granted permissions</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody>{snapshot.roles.map((role) => (
-                      <tr key={role.id}>
-                        <td>{role.name}</td><td>{role.user_type}</td><td>{role.users_count}</td><td>{role.module_permissions_count}</td>
-                        <td><span className={`sm-badge ${role.is_active ? "on" : "off"}`}>{role.is_active ? "Active" : "Inactive"}</span></td>
-                        <td className="sm-actions">
-                          <button type="button" className="sm-icon-button" title="Edit role" onClick={() => { setEditingRole(role); setEditRoleForm({ name: role.name, user_type: role.user_type }); }}><Edit3 size={16} /></button>
-                          <button type="button" className="sm-button small" disabled={role.is_protected} onClick={() => updateRoleStatus(role)}>{role.is_active ? "Deactivate" : "Activate"}</button>
-                          <button type="button" className="sm-icon-button danger" disabled={role.is_protected || role.users_count > 0} title="Delete role" onClick={() => removeRole(role)}><Trash2 size={16} /></button>
-                        </td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-
-            {activeTab === "Modules" ? (
-              <section className="sm-panel">
-                <h2>Modules</h2>
-                <form className="sm-form inline" onSubmit={createModule}>
-                  <label>Descriptive module name<input value={moduleForm.module_name} onChange={(event) => setModuleForm({ ...moduleForm, module_name: event.target.value })} required /></label>
-                  <label>Description<input value={moduleForm.description} onChange={(event) => setModuleForm({ ...moduleForm, description: event.target.value })} /></label>
-                  <label>Frontend route<input value={moduleForm.route} onChange={(event) => setModuleForm({ ...moduleForm, route: event.target.value })} placeholder="/admin/example" /></label>
-                  <label>Additional frontend routes<input value={moduleForm.frontend_routes} onChange={(event) => setModuleForm({ ...moduleForm, frontend_routes: event.target.value })} placeholder="/admin/one, /admin/two" /></label>
-                  <label>Icon name<input value={moduleForm.icon} onChange={(event) => setModuleForm({ ...moduleForm, icon: event.target.value })} /></label>
-                  <label>API route prefixes<input value={moduleForm.api_prefixes} onChange={(event) => setModuleForm({ ...moduleForm, api_prefixes: event.target.value })} placeholder="/profiles, /profiles/{id}" /></label>
-                  <button className="sm-button primary" disabled={saving}><Plus size={16} /> Add module</button>
-                </form>
-                {editingModule ? (
-                  <form className="sm-form inline" onSubmit={updateModuleDetails}>
-                    <label>Module name<input value={editModuleForm.module_name} onChange={(event) => setEditModuleForm({ ...editModuleForm, module_name: event.target.value })} required /></label>
-                    <label>Description<input value={editModuleForm.description} onChange={(event) => setEditModuleForm({ ...editModuleForm, description: event.target.value })} /></label>
-                    <label>Frontend route<input value={editModuleForm.route} onChange={(event) => setEditModuleForm({ ...editModuleForm, route: event.target.value })} /></label>
-                    <label>Additional frontend routes<input value={editModuleForm.frontend_routes} onChange={(event) => setEditModuleForm({ ...editModuleForm, frontend_routes: event.target.value })} /></label>
-                    <label>Icon name<input value={editModuleForm.icon} onChange={(event) => setEditModuleForm({ ...editModuleForm, icon: event.target.value })} /></label>
-                    <label>API route prefixes<input value={editModuleForm.api_prefixes} onChange={(event) => setEditModuleForm({ ...editModuleForm, api_prefixes: event.target.value })} /></label>
-                    <button className="sm-button primary" disabled={saving}><Save size={16} /> Save module</button>
-                    <button type="button" className="sm-button" onClick={() => setEditingModule(null)}>Cancel</button>
-                  </form>
-                ) : null}
-                <div className="sm-table-wrap">
-                  <table className="sm-table">
-                    <thead><tr><th>Module</th><th>Unique key</th><th>Route</th><th>Permissions</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody>{snapshot.modules.map((module) => (
-                      <tr key={module.id}>
-                        <td><strong>{module.module_name}</strong><small>{module.description}</small></td>
-                        <td><code>{module.module_key}</code></td><td>{module.route || "—"}</td>
-                        <td>{module.available_permissions?.length || 0}</td>
-                        <td><span className={`sm-badge ${module.status ? "on" : "off"}`}>{module.status ? "Active" : "Inactive"}</span></td>
-                        <td className="sm-actions">
-                          <button type="button" className="sm-icon-button" title="Edit module" onClick={() => {
-                            setEditingModule(module);
-                            setEditModuleForm({
-                              module_name: module.module_name,
-                              description: module.description || "",
-                              route: module.route || "",
-                              frontend_routes: (module.frontend_routes || []).join(", "),
-                              icon: module.icon || "",
-                              api_prefixes: (module.api_prefixes || []).join(", "),
-                            });
-                          }}><Edit3 size={16} /></button>
-                          <button type="button" className="sm-button small" onClick={() => updateModuleStatus(module)}>{module.status ? "Deactivate" : "Activate"}</button>
-                          <button type="button" className="sm-icon-button danger" title="Delete module" onClick={() => removeModule(module)}><Trash2 size={16} /></button>
-                        </td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-              </section>
-            ) : null}
-
-            {activeTab === "Permissions" ? (
-              <section className="sm-panel">
-                <div className="sm-panel-heading">
-                  <div><h2>Role permission matrix</h2><p>Select one role and grant only the module actions it needs.</p>
-                    <small>{permissionLastUpdated ? `Last updated ${new Date(permissionLastUpdated).toLocaleString()}` : "No permission changes recorded yet."}</small>
-                  </div>
-                  <label className="sm-select-label">Role
-                    <select value={selectedRole} onChange={(event) => setSelectedRole(event.target.value)}>
-                      {snapshot.roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-                    </select>
-                  </label>
-                </div>
-                <div className="sm-table-wrap">
-                  <table className="sm-table sm-permission-table">
-                    <thead><tr><th>Module</th><th><label><input type="checkbox" checked={permissionModules.length > 0 && permissionModules.every((module) => module.permissions.every((permission) => permission.granted))} onChange={(event) => permissionModules.forEach((module) => toggleModulePermissions(module, event.target.checked))} /> Select all role permissions</label></th><th>Available actions</th></tr></thead>
-                    <tbody>{permissionModules.map((module) => (
-                      <tr key={module.id}>
-                        <td>
-                          <strong>{module.module_name}</strong>
-                          <small>{module.module_key}</small>
-                          {(module.frontend_routes || []).filter((route) => route.startsWith("/candidate")).map((route) => (
-                            <small key={route}>{route}</small>
-                          ))}
-                        </td>
-                        <td><input aria-label={`Select all permissions for ${module.module_name}`} type="checkbox" checked={module.permissions.length > 0 && module.permissions.every((permission) => permission.granted)} onChange={(event) => toggleModulePermissions(module, event.target.checked)} /></td>
-                        <td className="sm-permissions">{module.permissions.map((permission) => (
-                          <label key={permission.key}>
-                            <input type="checkbox" checked={Boolean(permission.granted)} onChange={(event) => togglePermission(module.id, permission.key, event.target.checked)} />
-                            {permission.permission_key}
-                          </label>
-                        ))}</td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-                <button type="button" className="sm-button primary" disabled={saving} onClick={savePermissions}><Save size={16} /> Save permissions</button>
-              </section>
-            ) : null}
-
-            {activeTab === "User access" ? (
-              <section className="sm-panel sm-user-access-panel">
-                <div className="sm-panel-heading sm-user-access-heading">
-                  <div>
-                    <h2>User role assignment</h2>
-                    <p>Find an account, then assign the role that matches its required access.</p>
-                  </div>
-                  <form className="sm-search" role="search" onSubmit={searchUsers}>
-                    <div className="sm-search-field">
-                      <Search size={17} aria-hidden="true" />
-                      <input
-                        value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder="Name, username, or email"
-                        aria-label="Search users by name, username, or email"
-                      />
-                      {query ? (
-                        <button
-                          type="button"
-                          className="sm-search-clear"
-                          onClick={() => {
-                            setQuery("");
-                            loadUsers("");
-                          }}
-                          disabled={usersLoading}
-                          aria-label="Clear user search"
-                        >
-                          <X size={16} />
-                        </button>
-                      ) : null}
-                    </div>
-                    <button type="submit" className="sm-button primary sm-search-submit" disabled={usersLoading}>
-                      {usersLoading ? <LoaderCircle size={16} className="sm-spin" /> : <Search size={16} />}
-                      {usersLoading ? "Searching" : "Search"}
+    const auditRows = (rows) =>
+        rows.map((log) => (
+            <tr key={log.id}>
+                <td>{dateLabel(log.created_at)}</td>
+                <td>
+                    <strong>{log.user_name_snapshot || "System"}</strong>
+                    <small>Actor #{log.user_id || "-"}</small>
+                </td>
+                <td>
+                    {log.action}
+                    <small>
+                        {log.entity_type} #{log.entity_id}
+                    </small>
+                </td>
+                <td>{log.platform || "WEB"}</td>
+                <td>
+                    <Status value={log.result !== "denied"}>
+                        {log.result || "success"}
+                    </Status>
+                </td>
+                <td>
+                    <button
+                        onClick={() =>
+                            setDialog({ title: "Audit record", detail: log })
+                        }
+                    >
+                        Details
                     </button>
-                  </form>
+                </td>
+            </tr>
+        ));
+    return (
+        <AdminLayout currentPath="/admin/system-management">
+            <main className="sys-page">
+                <header className="sys-page-head">
+                    <h1>System Management</h1>
+                    <button
+                        aria-label="Refresh data"
+                        disabled={busy}
+                        onClick={() => setRevision((v) => v + 1)}
+                    >
+                        <RefreshCw size={15} /> Refresh
+                    </button>
+                </header>
+                <div className="sys-stats">
+                    {metrics.map(([key, label], i) => {
+                        const Icon = icons[i];
+                        return (
+                            <article key={key}>
+                                <i>
+                                    <Icon size={21} />
+                                </i>
+                                <div>
+                                    <span>{label}</span>
+                                    <strong>
+                                        {snapshot?.statistics[
+                                            key
+                                        ]?.toLocaleString() ?? "..."}
+                                    </strong>
+                                </div>
+                            </article>
+                        );
+                    })}
                 </div>
-                <div className="sm-user-access-meta" aria-live="polite">
-                  <span>
-                    {usersLoading ? "Searching users…" : `${users.length} ${users.length === 1 ? "user" : "users"} shown`}
-                  </span>
-                  <span>Search by name, username, or email</span>
-                </div>
-                <div className="sm-table-wrap">
-                  <table className="sm-table sm-user-table">
-                    <thead><tr><th>User</th><th>Username</th><th>Role</th><th>Assign role</th></tr></thead>
-                    <tbody>{users.map((user) => (
-                      <tr key={user.id}>
-                        <td><strong>{user.name}</strong><small>{user.email}</small></td>
-                        <td><code>{user.username}</code></td>
-                        <td><span className={`sm-role-pill${user.role?.name ? "" : " unassigned"}`}>{user.role?.name || "Unassigned"}</span></td>
-                        <td><select value={user.role_id || ""} onChange={(event) => assignRole(user.id, event.target.value)} aria-label={`Role for ${user.name}`}>
-                          <option value="" disabled>Select role</option>
-                          {snapshot.roles.filter((role) => role.is_active && role.name.toLowerCase() !== "superadmin").map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-                        </select></td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                  {usersLoading && users.length === 0 ? (
-                    <div className="sm-user-table-state"><LoaderCircle size={18} className="sm-spin" /> Loading users…</div>
-                  ) : null}
-                  {!usersLoading && users.length === 0 ? (
-                    <div className="sm-user-table-state empty">
-                      <UserCheck size={20} />
-                      <strong>No users found</strong>
-                      <span>Try another name, username, or email.</span>
+                {error && (
+                    <div className="sys-error" role="alert">
+                        {error}
                     </div>
-                  ) : null}
+                )}
+                {notice && (
+                    <div className="sys-notice" role="status">
+                        {notice}
+                    </div>
+                )}
+                <div className="sys-workspace">
+                    {!editor && (
+                        <nav className="sys-nav" aria-label="System Management">
+                            {tabs.slice(1).map((name, i) => {
+                                const Icon = icons[i];
+                                return (
+                                    <button
+                                        key={name}
+                                        aria-current={
+                                            tab === name ? "page" : undefined
+                                        }
+                                        className={tab === name ? "active" : ""}
+                                        onClick={() => {
+                                            if (tab !== name) changeTab(name);
+                                        }}
+                                    >
+                                        <Icon size={16} />
+                                        {name}
+                                    </button>
+                                );
+                            })}
+                        </nav>
+                    )}
+                    <div className="sys-main">
+                        {!snapshot ? (
+                            error ? (
+                                <button
+                                    onClick={() => setRevision((v) => v + 1)}
+                                >
+                                    Retry loading data
+                                </button>
+                            ) : (
+                                <Skeleton />
+                            )
+                        ) : editor?.type === "role" ? (
+                            <RoleEditor
+                                key={`${editor.role?.id || "new"}-${!!editor.duplicate}`}
+                                role={editor.role}
+                                duplicate={editor.duplicate}
+                                busy={busy}
+                                run={run}
+                                onBack={back}
+                                onSaved={(role) =>
+                                    setEditor({ type: "role", role })
+                                }
+                            />
+                        ) : editor?.type === "user" ? (
+                            <UserEditor
+                                key={editor.user.id}
+                                user={editor.user}
+                                roles={roles}
+                                busy={busy}
+                                run={run}
+                                onBack={() => back(false)}
+                                onAccess={(userId) =>
+                                    setEditor({ type: "access", userId })
+                                }
+                                onHistory={history}
+                                onRevoke={revoke}
+                                onReset={reset}
+                            />
+                        ) : editor?.type === "access" ? (
+                            <AccessEditor
+                                key={editor.userId}
+                                userId={editor.userId}
+                                busy={busy}
+                                run={run}
+                                onBack={back}
+                                onHistory={history}
+                            />
+                        ) : (
+                            <>
+                                {[tabs[2], tabs[4]].includes(tab) && (
+                                    <>
+                                        <div className="sys-toolbar">
+                                            <SearchBox
+                                                value={filters.q}
+                                                onChange={(v) => filter("q", v)}
+                                                placeholder="Search roles"
+                                            />
+                                            {tab === tabs[2] && (
+                                                <button
+                                                    className="primary"
+                                                    onClick={() =>
+                                                        setEditor({
+                                                            type: "role",
+                                                        })
+                                                    }
+                                                >
+                                                    Create role
+                                                </button>
+                                            )}
+                                            <PlatformFilter
+                                                value={filters.platform}
+                                                onChange={(v) =>
+                                                    filter("platform", v)
+                                                }
+                                            />
+                                        </div>
+                                        <section className="sys-card">
+                                            {table(
+                                                [
+                                                    "Role",
+                                                    "Users",
+                                                    "Modules / permissions",
+                                                    "Platforms",
+                                                    "Status",
+                                                    "Actions",
+                                                ],
+                                                matching(roles).map((role) => (
+                                                    <tr key={role.id}>
+                                                        <td>
+                                                            <strong>
+                                                                {role.name}
+                                                            </strong>
+                                                            <small>
+                                                                {role.is_protected
+                                                                    ? "Protected system role"
+                                                                    : role.description ||
+                                                                      (role.candidate_portal
+                                                                          ? "Candidate portal"
+                                                                          : "Administration portal")}
+                                                            </small>
+                                                        </td>
+                                                        <td>
+                                                            <button
+                                                                onClick={() => {
+                                                                    changeTab(
+                                                                        tabs[1],
+                                                                    );
+                                                                    setFilters({
+                                                                        ...initial,
+                                                                        role_id:
+                                                                            role.id,
+                                                                    });
+                                                                }}
+                                                            >
+                                                                {
+                                                                    role.users_count
+                                                                }
+                                                            </button>
+                                                        </td>
+                                                        <td>
+                                                            {
+                                                                role.accessible_modules
+                                                            }{" "}
+                                                            /{" "}
+                                                            {
+                                                                role.module_permissions_count
+                                                            }
+                                                        </td>
+                                                        <td>
+                                                            {role.platforms.join(
+                                                                ", ",
+                                                            ) || "No grants"}
+                                                        </td>
+                                                        <td>
+                                                            <Status
+                                                                value={
+                                                                    role.is_active
+                                                                }
+                                                            />
+                                                        </td>
+                                                        <td>
+                                                            <div className="sys-actions">
+                                                                <button
+                                                                    onClick={() =>
+                                                                        setEditor(
+                                                                            {
+                                                                                type: "role",
+                                                                                role,
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    {tab ===
+                                                                    tabs[4]
+                                                                        ? "Permissions"
+                                                                        : "View / edit"}
+                                                                </button>
+                                                                <button
+                                                                    disabled={
+                                                                        busy ||
+                                                                        role.is_protected
+                                                                    }
+                                                                    onClick={() =>
+                                                                        setEditor(
+                                                                            {
+                                                                                type: "role",
+                                                                                role,
+                                                                                duplicate: true,
+                                                                            },
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    Duplicate
+                                                                </button>
+                                                                <button
+                                                                    disabled={
+                                                                        busy ||
+                                                                        role.is_protected ||
+                                                                        role.users_count >
+                                                                            0
+                                                                    }
+                                                                    onClick={() =>
+                                                                        confirm(
+                                                                            "Delete role?",
+                                                                            `Delete ${role.name}? Audit history is retained.`,
+                                                                            () =>
+                                                                                request(
+                                                                                    `/system/roles/${role.id}`,
+                                                                                    {
+                                                                                        method: "DELETE",
+                                                                                    },
+                                                                                ),
+                                                                            "Role deleted.",
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    Delete
+                                                                </button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                )),
+                                            )}
+                                        </section>
+                                    </>
+                                )}
+                                {tab === tabs[3] && (
+                                    <>
+                                        <section className="sys-card sys-registry">
+                                            <div>
+                                                <h3>
+                                                    Code-managed module registry
+                                                </h3>
+                                                <p>
+                                                    Last synchronized:{" "}
+                                                    {dateLabel(
+                                                        snapshot.registry
+                                                            .last_synced_at,
+                                                    )}
+                                                </p>
+                                                <small>
+                                                    {
+                                                        snapshot.registry
+                                                            .pending.length
+                                                    }{" "}
+                                                    new definitions pending /{" "}
+                                                    {
+                                                        snapshot.registry
+                                                            .deprecated
+                                                    }{" "}
+                                                    deprecated modules
+                                                </small>
+                                            </div>
+                                            <button
+                                                className="primary"
+                                                disabled={
+                                                    busy ||
+                                                    !snapshot.application_admin
+                                                }
+                                                onClick={() =>
+                                                    confirm(
+                                                        "Synchronize registry?",
+                                                        "Updates code-defined metadata and deprecates removed modules. Existing identifiers and grants are preserved.",
+                                                        () =>
+                                                            request(
+                                                                "/system/modules/sync",
+                                                                {
+                                                                    method: "POST",
+                                                                },
+                                                            ),
+                                                        "Registry synchronized.",
+                                                    )
+                                                }
+                                            >
+                                                Synchronize registry
+                                            </button>
+                                        </section>
+                                        <div className="sys-toolbar">
+                                            <SearchBox
+                                                value={filters.q}
+                                                onChange={(v) => filter("q", v)}
+                                                placeholder="Search modules"
+                                            />
+                                            <PlatformFilter
+                                                value={filters.platform}
+                                                onChange={(v) =>
+                                                    filter("platform", v)
+                                                }
+                                            />
+                                        </div>
+                                        <section className="sys-card">
+                                            {table(
+                                                [
+                                                    "Module",
+                                                    "Supported actions",
+                                                    "Dependencies",
+                                                    "Status",
+                                                    "",
+                                                ],
+                                                matching(modules).map(
+                                                    (module) => (
+                                                        <tr key={module.id}>
+                                                            <td>
+                                                                <strong>
+                                                                    {
+                                                                        module.module_name
+                                                                    }
+                                                                </strong>
+                                                                <br />
+                                                                <PlatformBadge
+                                                                    value={
+                                                                        module.platform
+                                                                    }
+                                                                />
+                                                                <small>
+                                                                    {
+                                                                        module.module_key
+                                                                    }
+                                                                </small>
+                                                                <small>
+                                                                    {
+                                                                        module.description
+                                                                    }
+                                                                </small>
+                                                            </td>
+                                                            <td>
+                                                                {(
+                                                                    module.available_permissions ||
+                                                                    []
+                                                                )
+                                                                    .map(
+                                                                        actionName,
+                                                                    )
+                                                                    .join(
+                                                                        ", ",
+                                                                    ) || "None"}
+                                                            </td>
+                                                            <td>
+                                                                {[
+                                                                    module.parent_key,
+                                                                    ...(module.dependencies ||
+                                                                        []),
+                                                                ]
+                                                                    .filter(
+                                                                        Boolean,
+                                                                    )
+                                                                    .join(
+                                                                        ", ",
+                                                                    ) || "None"}
+                                                            </td>
+                                                            <td>
+                                                                <Status
+                                                                    value={
+                                                                        module.status &&
+                                                                        !module.deprecated_at
+                                                                    }
+                                                                >
+                                                                    {module.deprecated_at
+                                                                        ? "Deprecated"
+                                                                        : module.status
+                                                                          ? "Enabled"
+                                                                          : "Disabled"}
+                                                                </Status>
+                                                            </td>
+                                                            <td>
+                                                                <button
+                                                                    disabled={
+                                                                        busy ||
+                                                                        !snapshot.application_admin ||
+                                                                        !!module.deprecated_at ||
+                                                                        [
+                                                                            "system_configuration",
+                                                                            "authentication_security",
+                                                                        ].includes(
+                                                                            module.module_key,
+                                                                        )
+                                                                    }
+                                                                    onClick={() =>
+                                                                        confirm(
+                                                                            "Change module availability?",
+                                                                            `${module.module_name}: API access changes immediately.`,
+                                                                            () =>
+                                                                                request(
+                                                                                    `/system/modules/${module.id}`,
+                                                                                    {
+                                                                                        method: "PUT",
+                                                                                        body: {
+                                                                                            status: !module.status,
+                                                                                        },
+                                                                                    },
+                                                                                ),
+                                                                            "Module updated.",
+                                                                        )
+                                                                    }
+                                                                >
+                                                                    {module.status
+                                                                        ? "Disable"
+                                                                        : "Enable"}
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    ),
+                                                ),
+                                            )}
+                                        </section>
+                                    </>
+                                )}
+                                {[tabs[1], tabs[5]].includes(tab) && (
+                                    <>
+                                        <div className="sys-toolbar">
+                                            <SearchBox
+                                                value={filters.q}
+                                                onChange={(v) => filter("q", v)}
+                                                placeholder="Search name, email or mobile"
+                                            />
+                                            <select
+                                                aria-label="Role"
+                                                value={filters.role_id || ""}
+                                                onChange={(e) =>
+                                                    filter(
+                                                        "role_id",
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            >
+                                                <option value="">
+                                                    All roles
+                                                </option>
+                                                {roles.map((r) => (
+                                                    <option
+                                                        key={r.id}
+                                                        value={r.id}
+                                                    >
+                                                        {r.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            <select
+                                                aria-label="Status"
+                                                value={filters.status || ""}
+                                                onChange={(e) =>
+                                                    filter(
+                                                        "status",
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            >
+                                                <option value="">
+                                                    All statuses
+                                                </option>
+                                                {[
+                                                    "active",
+                                                    "inactive",
+                                                    "blocked",
+                                                ].map((v) => (
+                                                    <option key={v}>{v}</option>
+                                                ))}
+                                            </select>
+                                            <PlatformFilter
+                                                value={filters.platform}
+                                                onChange={(v) =>
+                                                    filter("platform", v)
+                                                }
+                                            />
+                                            <select
+                                                aria-label="Sort users"
+                                                value={filters.sort || "name"}
+                                                onChange={(e) =>
+                                                    filter(
+                                                        "sort",
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            >
+                                                {[
+                                                    "name",
+                                                    "email",
+                                                    "created_at",
+                                                    "last_login_at",
+                                                ].map((v) => (
+                                                    <option key={v} value={v}>
+                                                        {actionName(v)}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            {tab === tabs[1] && (
+                                                <button
+                                                    className="primary"
+                                                    onClick={() => {
+                                                        setError("");
+                                                        setDialog({
+                                                            title: "Add User",
+                                                            create: true,
+                                                        });
+                                                    }}
+                                                >
+                                                    <UserPlus size={15} /> Add
+                                                    User
+                                                </button>
+                                            )}
+                                        </div>
+                                        {!!selected.length && (
+                                            <div className="sys-toolbar">
+                                                <strong>
+                                                    {selected.length} selected
+                                                </strong>
+                                                {[
+                                                    "activate",
+                                                    "deactivate",
+                                                    "revoke_sessions",
+                                                ].map((action) => (
+                                                    <button
+                                                        key={action}
+                                                        disabled={busy}
+                                                        onClick={() =>
+                                                            confirm(
+                                                                `${actionName(action)} selected users?`,
+                                                                `This affects ${selected.length} accounts.`,
+                                                                () =>
+                                                                    request(
+                                                                        "/system/users/bulk",
+                                                                        {
+                                                                            method: "POST",
+                                                                            body: {
+                                                                                user_ids:
+                                                                                    selected,
+                                                                                action,
+                                                                            },
+                                                                        },
+                                                                    ),
+                                                                "Selected users updated.",
+                                                            )
+                                                        }
+                                                    >
+                                                        {actionName(action)}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                        {loading ? (
+                                            <Skeleton />
+                                        ) : (
+                                            <section className="sys-card">
+                                                {table(
+                                                    [
+                                                        <input
+                                                            type="checkbox"
+                                                            aria-label="Select all editable users on page"
+                                                            checked={
+                                                                !!selected.length &&
+                                                                records?.data.every(
+                                                                    (u) =>
+                                                                        u.is_protected ||
+                                                                        selected.includes(
+                                                                            u.id,
+                                                                        ),
+                                                                )
+                                                            }
+                                                            onChange={(e) =>
+                                                                setSelected(
+                                                                    e.target
+                                                                        .checked
+                                                                        ? (
+                                                                              records?.data ||
+                                                                              []
+                                                                          )
+                                                                              .filter(
+                                                                                  (
+                                                                                      u,
+                                                                                  ) =>
+                                                                                      !u.is_protected,
+                                                                              )
+                                                                              .map(
+                                                                                  (
+                                                                                      u,
+                                                                                  ) =>
+                                                                                      u.id,
+                                                                              )
+                                                                        : [],
+                                                                )
+                                                            }
+                                                        />,
+                                                        "User",
+                                                        "Roles",
+                                                        "Access",
+                                                        "Status",
+                                                        "Last login",
+                                                        "Actions",
+                                                    ],
+                                                    (records?.data || []).map(
+                                                        (user) => (
+                                                            <tr key={user.id}>
+                                                                <td>
+                                                                    <input
+                                                                        type="checkbox"
+                                                                        aria-label={`Select ${user.name}`}
+                                                                        disabled={
+                                                                            user.is_protected
+                                                                        }
+                                                                        checked={selected.includes(
+                                                                            user.id,
+                                                                        )}
+                                                                        onChange={(
+                                                                            e,
+                                                                        ) =>
+                                                                            setSelected(
+                                                                                e
+                                                                                    .target
+                                                                                    .checked
+                                                                                    ? [
+                                                                                          ...selected,
+                                                                                          user.id,
+                                                                                      ]
+                                                                                    : selected.filter(
+                                                                                          (
+                                                                                              id,
+                                                                                          ) =>
+                                                                                              id !==
+                                                                                              user.id,
+                                                                                      ),
+                                                                            )
+                                                                        }
+                                                                    />
+                                                                </td>
+                                                                <td>
+                                                                    <div className="sys-person">
+                                                                        {user.photo_url ? (
+                                                                            <img
+                                                                                src={
+                                                                                    user.photo_url
+                                                                                }
+                                                                                alt=""
+                                                                            />
+                                                                        ) : (
+                                                                            <span>
+                                                                                {user.name?.slice(
+                                                                                    0,
+                                                                                    1,
+                                                                                )}
+                                                                            </span>
+                                                                        )}
+                                                                        <div>
+                                                                            <strong>
+                                                                                {
+                                                                                    user.name
+                                                                                }
+                                                                            </strong>
+                                                                            <small>
+                                                                                {
+                                                                                    user.email
+                                                                                }
+                                                                            </small>
+                                                                            <small>
+                                                                                {
+                                                                                    user.username
+                                                                                }
+                                                                            </small>
+                                                                        </div>
+                                                                    </div>
+                                                                </td>
+                                                                <td>
+                                                                    {user.roles
+                                                                        .map(
+                                                                            (
+                                                                                r,
+                                                                            ) =>
+                                                                                r.name,
+                                                                        )
+                                                                        .join(
+                                                                            ", ",
+                                                                        )}
+                                                                </td>
+                                                                <td>
+                                                                    {user.web_access ||
+                                                                    user.app_access ? (
+                                                                        <PlatformBadge
+                                                                            value={
+                                                                                user.web_access &&
+                                                                                user.app_access
+                                                                                    ? "BOTH"
+                                                                                    : user.web_access
+                                                                                      ? "WEB"
+                                                                                      : "APP"
+                                                                            }
+                                                                        />
+                                                                    ) : (
+                                                                        "Disabled"
+                                                                    )}
+                                                                </td>
+                                                                <td>
+                                                                    <Status
+                                                                        value={
+                                                                            user.status ===
+                                                                                "active" &&
+                                                                            !user.blocked_at
+                                                                        }
+                                                                    >
+                                                                        {user.blocked_at
+                                                                            ? "Blocked"
+                                                                            : user.status}
+                                                                    </Status>
+                                                                </td>
+                                                                <td>
+                                                                    {dateLabel(
+                                                                        user.last_login_at,
+                                                                    )}
+                                                                </td>
+                                                                <td>
+                                                                    <div className="sys-actions">
+                                                                        <button
+                                                                            onClick={() =>
+                                                                                setEditor(
+                                                                                    tab ===
+                                                                                        tabs[5]
+                                                                                        ? {
+                                                                                              type: "access",
+                                                                                              userId: user.id,
+                                                                                          }
+                                                                                        : {
+                                                                                              type: "user",
+                                                                                              user,
+                                                                                          },
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <Pencil
+                                                                                size={
+                                                                                    14
+                                                                                }
+                                                                            />
+                                                                            {tab ===
+                                                                            tabs[5]
+                                                                                ? "Access"
+                                                                                : "Edit"}
+                                                                        </button>
+                                                                        <button
+                                                                            aria-label={
+                                                                                "Actions for " +
+                                                                                user.name
+                                                                            }
+                                                                            onClick={() =>
+                                                                                setDialog(
+                                                                                    {
+                                                                                        title: user.name,
+                                                                                        actions:
+                                                                                            user,
+                                                                                    },
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            <MoreHorizontal
+                                                                                size={
+                                                                                    16
+                                                                                }
+                                                                            />
+                                                                        </button>
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        ),
+                                                    ),
+                                                )}
+                                                <Pager
+                                                    data={records}
+                                                    onPage={(v) =>
+                                                        filter("page", v)
+                                                    }
+                                                />
+                                            </section>
+                                        )}
+                                    </>
+                                )}
+                                {tab === tabs[6] && (
+                                    <>
+                                        <div className="sys-toolbar">
+                                            <SearchBox
+                                                value={filters.q}
+                                                onChange={(v) => filter("q", v)}
+                                                placeholder="Search actor or action"
+                                            />
+                                            <PlatformFilter
+                                                value={filters.platform}
+                                                onChange={(v) =>
+                                                    filter("platform", v)
+                                                }
+                                            />
+                                            <select
+                                                aria-label="Module"
+                                                value={filters.module_id || ""}
+                                                onChange={(e) =>
+                                                    filter(
+                                                        "module_id",
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            >
+                                                <option value="">
+                                                    All modules
+                                                </option>
+                                                {modules.map((m) => (
+                                                    <option
+                                                        key={m.id}
+                                                        value={m.id}
+                                                    >
+                                                        {m.module_name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            {[
+                                                ["actor_id", "Actor ID"],
+                                                ["user_id", "Affected user ID"],
+                                                ["role_id", "Affected role ID"],
+                                            ].map(([key, label]) => (
+                                                <input
+                                                    key={key}
+                                                    aria-label={label}
+                                                    placeholder={label}
+                                                    type="number"
+                                                    min="1"
+                                                    value={filters[key] || ""}
+                                                    onChange={(e) =>
+                                                        filter(
+                                                            key,
+                                                            e.target.value,
+                                                        )
+                                                    }
+                                                />
+                                            ))}
+                                            <input
+                                                aria-label="Action"
+                                                placeholder="Action, e.g. user.access_updated"
+                                                value={filters.action || ""}
+                                                onChange={(e) =>
+                                                    filter(
+                                                        "action",
+                                                        e.target.value,
+                                                    )
+                                                }
+                                            />
+                                            {["from", "to"].map((key) => (
+                                                <label key={key}>
+                                                    {actionName(key)}
+                                                    <input
+                                                        type="date"
+                                                        value={
+                                                            filters[key] || ""
+                                                        }
+                                                        onChange={(e) =>
+                                                            filter(
+                                                                key,
+                                                                e.target.value,
+                                                            )
+                                                        }
+                                                    />
+                                                </label>
+                                            ))}
+                                            <button
+                                                onClick={() =>
+                                                    setFilters(initial)
+                                                }
+                                            >
+                                                Clear filters
+                                            </button>
+                                        </div>
+                                        {loading ? (
+                                            <Skeleton />
+                                        ) : (
+                                            <section className="sys-card">
+                                                {table(
+                                                    [
+                                                        "Time",
+                                                        "Administrator",
+                                                        "Action",
+                                                        "Platform",
+                                                        "Result",
+                                                        "",
+                                                    ],
+                                                    auditRows(
+                                                        records?.data || [],
+                                                    ),
+                                                )}
+                                                <Pager
+                                                    data={records}
+                                                    onPage={(v) =>
+                                                        filter("page", v)
+                                                    }
+                                                />
+                                            </section>
+                                        )}
+                                        <p className="sys-help">
+                                            Audit records are read-only. Actor
+                                            ID identifies who performed the
+                                            action.
+                                        </p>
+                                    </>
+                                )}
+                                {tab === tabs[7] &&
+                                    (loading || !security ? (
+                                        <Skeleton />
+                                    ) : (
+                                        <form
+                                            className="sys-card sys-form"
+                                            onSubmit={(e) => {
+                                                e.preventDefault();
+                                                run(
+                                                    () =>
+                                                        request(
+                                                            "/system/security",
+                                                            {
+                                                                method: "PUT",
+                                                                body: security,
+                                                            },
+                                                        ),
+                                                    "Security settings saved.",
+                                                );
+                                            }}
+                                        >
+                                            <h3>Session and access policy</h3>
+                                            {[
+                                                [
+                                                    "sync_seconds",
+                                                    "Permission refresh interval (seconds)",
+                                                    15,
+                                                    60,
+                                                ],
+                                                [
+                                                    "admin_session_minutes",
+                                                    "New administrator session lifetime (minutes)",
+                                                    5,
+                                                    480,
+                                                ],
+                                                [
+                                                    "password_min_length",
+                                                    "Minimum administrator password length",
+                                                    6,
+                                                    64,
+                                                ],
+                                            ].map(([key, label, min, max]) => (
+                                                <label key={key}>
+                                                    {label}
+                                                    <input
+                                                        type="number"
+                                                        required
+                                                        min={min}
+                                                        max={max}
+                                                        disabled={
+                                                            busy ||
+                                                            !snapshot.application_admin
+                                                        }
+                                                        value={security[key]}
+                                                        onChange={(e) =>
+                                                            setSecurity({
+                                                                ...security,
+                                                                [key]: Number(
+                                                                    e.target
+                                                                        .value,
+                                                                ),
+                                                            })
+                                                        }
+                                                    />
+                                                </label>
+                                            ))}
+                                            <p className="sys-help">
+                                                API permissions apply
+                                                immediately. Clients refresh
+                                                without another login. Session
+                                                lifetime changes apply to newly
+                                                issued administrator sessions.
+                                            </p>
+                                            <button
+                                                className="primary"
+                                                disabled={
+                                                    busy ||
+                                                    !snapshot.application_admin
+                                                }
+                                            >
+                                                Save security settings
+                                            </button>
+                                        </form>
+                                    ))}
+                            </>
+                        )}
+                    </div>
                 </div>
-              </section>
-            ) : null}
-
-            {activeTab === "Audit log" ? (
-              <section className="sm-panel">
-                <div className="sm-panel-heading"><div><h2>Activity audit log</h2><p>Successful changes and tracked candidate profile updates.</p></div>
-                  <button type="button" className="sm-button" onClick={() => {
-                    const params = new URLSearchParams(Object.entries(auditFilters).filter(([key, value]) => key !== "page" && value));
-                    download(`/system/audit-logs/export${params.size ? `?${params}` : ""}`, "manomilan-audit-logs.csv");
-                  }}><Download size={16} /> Export</button>
-                </div>
-                <form className="sm-form inline sm-audit-filters" onSubmit={applyAuditFilters}>
-                  <label>Search user or candidate<input value={auditFilters.q} onChange={(event) => setAuditFilters({ ...auditFilters, q: event.target.value })} /></label>
-                  <label>Module<select value={auditFilters.module_id} onChange={(event) => setAuditFilters({ ...auditFilters, module_id: event.target.value })}>
-                    <option value="">All modules</option>
-                    {snapshot.modules.map((module) => <option key={module.id} value={module.id}>{module.module_name}</option>)}
-                  </select></label>
-                  <label>Action<select value={auditFilters.action} onChange={(event) => setAuditFilters({ ...auditFilters, action: event.target.value })}>
-                    <option value="">All actions</option>
-                    {auditActions.map((action) => <option key={action} value={action}>{action}</option>)}
-                  </select></label>
-                  <label>From<input type="date" value={auditFilters.from} onChange={(event) => setAuditFilters({ ...auditFilters, from: event.target.value })} /></label>
-                  <label>To<input type="date" value={auditFilters.to} onChange={(event) => setAuditFilters({ ...auditFilters, to: event.target.value })} /></label>
-                  <button className="sm-button">Filter</button>
-                </form>
-                <div className="sm-table-wrap">
-                  <table className="sm-table">
-                    <thead><tr><th>Date</th><th>User / IP</th><th>Action</th><th>Module / Entity</th><th>Candidate</th><th>Changes</th></tr></thead>
-                    <tbody>{auditLogs.map((log) => (
-                      <tr key={log.id}>
-                        <td>{new Date(log.created_at).toLocaleString()}</td>
-                        <td>{log.user_name_snapshot || "Deleted user"}<small>{log.ip_address || "IP unavailable"}</small></td>
-                        <td>{log.action}</td><td>{log.module_name_snapshot || log.entity_type || "System"}<small>{log.description}</small></td>
-                        <td>{log.candidate_id || "—"}</td>
-                        <td><details><summary>View</summary><pre>{JSON.stringify({ old: log.old_values, new: log.new_values }, null, 2)}</pre></details></td>
-                      </tr>
-                    ))}</tbody>
-                  </table>
-                </div>
-                {auditMeta?.current_page < auditMeta?.last_page ? <button className="sm-button" type="button" onClick={() => setAuditFilters((filters) => ({ ...filters, page: String(auditMeta.current_page + 1) }))}>More logs</button> : null}
-              </section>
-            ) : null}
-          </>
-        ) : null}
-      </div>
-    </AdminLayout>
-  );
+                {dialog && (
+                    <Dialog
+                        title={dialog.title}
+                        busy={busy}
+                        onClose={() => {
+                            setDialog(null);
+                            setPassword("");
+                        }}
+                        onConfirm={
+                            dialog.resetUser
+                                ? async () => {
+                                      await run(async () => {
+                                          const r = await request(
+                                              `/system/users/${dialog.resetUser.id}/reset-password`,
+                                              {
+                                                  method: "POST",
+                                                  body: {
+                                                      administrator_password:
+                                                          password,
+                                                  },
+                                              },
+                                          );
+                                          setPassword("");
+                                          setDialog({
+                                              title: "Temporary password - shown once",
+                                              secret: r.data.temporary_password,
+                                              content: r.data.message,
+                                          });
+                                      }, "Password reset and sessions revoked.");
+                                  }
+                                : dialog.confirm
+                        }
+                        confirmLabel={
+                            dialog.resetUser ? "Reset password" : "Confirm"
+                        }
+                    >
+                        {error && <p role="alert">{error}</p>}
+                        {dialog.actions && (
+                            <div className="sys-actions">
+                                {[
+                                    [
+                                        "Edit user",
+                                        () =>
+                                            setEditor({
+                                                type: "user",
+                                                user: dialog.actions,
+                                            }),
+                                    ],
+                                    [
+                                        "User access",
+                                        () =>
+                                            setEditor({
+                                                type: "access",
+                                                userId: dialog.actions.id,
+                                            }),
+                                    ],
+                                    [
+                                        "History",
+                                        () => history(dialog.actions.id),
+                                    ],
+                                    [
+                                        "Reset password",
+                                        () => reset(dialog.actions),
+                                    ],
+                                    [
+                                        "Revoke sessions",
+                                        () => revoke(dialog.actions),
+                                    ],
+                                ].map(([label, act], i) => (
+                                    <button
+                                        key={label}
+                                        disabled={
+                                            i > 2 && dialog.actions.is_protected
+                                        }
+                                        onClick={() => {
+                                            setDialog(null);
+                                            act();
+                                        }}
+                                    >
+                                        {label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                        {dialog.create && (
+                            <form
+                                className="sys-form"
+                                onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const form = new FormData(e.currentTarget);
+                                    run(async () => {
+                                        const r = await request(
+                                            "/system/users",
+                                            {
+                                                method: "POST",
+                                                body: {
+                                                    ...Object.fromEntries(form),
+                                                    web_access:
+                                                        form.has("web_access"),
+                                                    app_access:
+                                                        form.has("app_access"),
+                                                },
+                                            },
+                                        );
+                                        setFilters(initial);
+                                        setDialog({
+                                            title: "Temporary password",
+                                            content:
+                                                "Share securely. This password is shown once and must be changed at sign-in.",
+                                            secret: r.data.temporary_password,
+                                        });
+                                    }, "User created.");
+                                }}
+                            >
+                                {["name", "email", "username"].map((k) => (
+                                    <label key={k}>
+                                        {k === "username"
+                                            ? "Mobile / username"
+                                            : actionName(k)}
+                                        <input
+                                            required
+                                            maxLength={255}
+                                            name={k}
+                                            type={
+                                                k === "email" ? "email" : "text"
+                                            }
+                                        />
+                                    </label>
+                                ))}
+                                <label>
+                                    Role
+                                    <select
+                                        required
+                                        defaultValue=""
+                                        name="role_id"
+                                    >
+                                        <option value="">Select role</option>
+                                        {roles
+                                            .filter(
+                                                (r) =>
+                                                    r.is_active &&
+                                                    !r.is_protected,
+                                            )
+                                            .map((r) => (
+                                                <option key={r.id} value={r.id}>
+                                                    {r.name}
+                                                </option>
+                                            ))}
+                                    </select>
+                                </label>
+                                <div className="sys-actions">
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            name="web_access"
+                                            defaultChecked
+                                        />{" "}
+                                        Web
+                                    </label>
+                                    <label>
+                                        <input
+                                            type="checkbox"
+                                            name="app_access"
+                                        />{" "}
+                                        App
+                                    </label>
+                                </div>
+                                <button disabled={busy} className="primary">
+                                    Create user
+                                </button>
+                            </form>
+                        )}
+                        {dialog.content && <p>{dialog.content}</p>}
+                        {dialog.resetUser && (
+                            <label>
+                                Your administrator password
+                                <input
+                                    type="password"
+                                    autoComplete="current-password"
+                                    value={password}
+                                    onChange={(e) =>
+                                        setPassword(e.target.value)
+                                    }
+                                />
+                            </label>
+                        )}
+                        {dialog.secret && (
+                            <code className="sys-secret">{dialog.secret}</code>
+                        )}
+                        {dialog.detail && (
+                            <>
+                                <p>
+                                    {dialog.detail.action} /{" "}
+                                    {dateLabel(dialog.detail.created_at)}
+                                </p>
+                                <p>IP: {dialog.detail.ip_address || "-"}</p>
+                                <h3>Previous values</h3>
+                                <pre>
+                                    {JSON.stringify(
+                                        dialog.detail.old_values,
+                                        null,
+                                        2,
+                                    )}
+                                </pre>
+                                <h3>New values</h3>
+                                <pre>
+                                    {JSON.stringify(
+                                        dialog.detail.new_values,
+                                        null,
+                                        2,
+                                    )}
+                                </pre>
+                            </>
+                        )}
+                    </Dialog>
+                )}
+            </main>
+        </AdminLayout>
+    );
 }

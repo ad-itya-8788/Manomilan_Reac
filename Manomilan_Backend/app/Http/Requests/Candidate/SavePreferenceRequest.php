@@ -11,6 +11,15 @@ class SavePreferenceRequest extends FormRequest
         return $this->user() !== null && ! $this->user()->isAdmin();
     }
 
+    public function after(): array
+    {
+        return [function ($validator) {
+            if (!$validator->errors()->any()) {
+                \App\Services\ProfileOptions::validateChanges($this, $validator, true);
+            }
+        }];
+    }
+
     public function rules(): array
     {
         return [

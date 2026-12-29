@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import SiteLink from "./SiteLink.jsx";
+import { homeImage } from "./homeImage.js";
 import { PRIVACY_INTRO, PRIVACY_SECTIONS } from "../data/privacy.js";
 
 const ADDRESS =
@@ -120,7 +121,9 @@ export default function Footer() {
             <div className="mmf-brand">
               <SiteLink className="mmf-logo" href="/" aria-label="Aaryans Manomilan home">
                 <img
-                  src="/website/Mano_Milan_Final_Website.png"
+                  src={homeImage("/website/Mano_Milan_Final_Website.png")}
+                  loading="lazy"
+                  decoding="async"
                   alt="Aaryan's Manomilan Logo"
                   onError={(e) => {
                     e.currentTarget.onerror = null;

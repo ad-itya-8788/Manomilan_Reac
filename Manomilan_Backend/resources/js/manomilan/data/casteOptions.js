@@ -1,13 +1,5 @@
-export const SUBCASTES = {
-  Digambar: [
-    "Any", "Dashambar", "Saitwal", "Chaturth", "Pancham", "Dhakad", "Kambhoj",
-    "Kasar", "Bagerwal", "Jaiswal", "Agarwal", "Bogar", "Porwar", "Humbad",
-    "Visa Humbad", "Khandelwal", "Bannore",
-  ],
-  Shwetambar: [
-    "Any", "Oswal", "Porwal", "Shrimali", "Humad", "Modi", "Khandelwal",
-    "Gadiya", "Bagherwal", "Dasha Shrimal", "Visa Shrimali", "Soni", "Lunka",
-  ],
-};
+import groups from "../../../data/jain.json";
 
-export const CASTE_OPTIONS = ["N/A", "Shwetambar", "Digambar"];
+export const SUBCASTES = groups;
+
+export const CASTE_OPTIONS = ["N/A", ...Object.keys(groups).reverse()];

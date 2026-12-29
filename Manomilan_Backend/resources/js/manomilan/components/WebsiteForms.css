@@ -1,0 +1,92 @@
+.mm-form-links {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    background: #fff6f9;
+}
+.mm-response {
+    width: min(94vw, 540px);
+    max-height: 88dvh;
+    margin: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 20px;
+    color: #420d29;
+    background: #fff;
+    box-shadow: 0 15px 64px #43001a30;
+}
+.mm-response::backdrop {
+    background: #27001880;
+}
+.mm-response form {
+    display: grid;
+    gap: 16px;
+    padding: 22px;
+    overflow-wrap: anywhere;
+}
+.mm-response form > * {
+    min-width: 0;
+}
+.mm-response header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.mm-response h2 {
+    font-size: 1.35rem;
+    margin: 0;
+}
+.mm-response img {
+    width: 100%;
+    max-height: 180px;
+    object-fit: contain;
+}
+.mm-response
+    :is(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    border: 1px solid #dbb1c3;
+    border-radius: 10px;
+    background: white;
+    padding: 11px;
+    margin-top: 6px;
+    font: inherit;
+    color: #40182c;
+}
+.mm-response fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    border: none;
+    padding: 0;
+}
+.mm-response :is(b, [role="alert"]) {
+    color: #ba1043;
+}
+.mm-form-links button,
+.mm-response button {
+    background: #920044;
+    color: white;
+    border: 0;
+    padding: 11px 20px;
+    border-radius: 24px;
+    font: inherit;
+    cursor: pointer;
+}
+.mm-response header button,
+.mm-form-links p button {
+    background: #ffe4ed;
+    color: #920044;
+    padding: 4px 12px;
+    font-size: 22px;
+}
+.mm-form-links button:disabled,
+.mm-response button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\UploadStorage;
+
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -165,8 +167,7 @@ class TicketController extends Controller
             $commonAttachment = null;
             if ($request->hasFile('common_attachment')) {
                 $file = $request->file('common_attachment');
-                $name = time() . '_' . $file->getClientOriginalName();
-                $file->move(public_path('uploads/tickets'), $name);
+                $name = UploadStorage::legacy($file, 'tickets');
                 $commonAttachment = 'uploads/tickets/' . $name;
             }
 
@@ -216,8 +217,7 @@ class TicketController extends Controller
                     $itemAttachment = null;
                     if (isset($itemData['attachment']) && $itemData['attachment']) {
                         $file = $itemData['attachment'];
-                        $name = time() . '_' . $file->getClientOriginalName();
-                        $file->move(public_path('uploads/tickets'), $name);
+                        $name = UploadStorage::legacy($file, 'tickets');
                         $itemAttachment = 'uploads/tickets/' . $name;
                     }
 
@@ -380,13 +380,9 @@ class TicketController extends Controller
 
             $commonAttachment = $ticket->attachment;
             if ($request->hasFile('common_attachment')) {
-                // Delete old attachment if exists
-                if ($ticket->attachment && file_exists(public_path($ticket->attachment))) {
-                    unlink(public_path($ticket->attachment));
-                }
+                DB::afterCommit(fn () => UploadStorage::deleteUnusedAttachment($commonAttachment));
                 $file = $request->file('common_attachment');
-                $name = time() . '_' . $file->getClientOriginalName();
-                $file->move(public_path('uploads/tickets'), $name);
+                $name = UploadStorage::legacy($file, 'tickets');
                 $commonAttachment = 'uploads/tickets/' . $name;
             }
 
@@ -410,13 +406,9 @@ class TicketController extends Controller
                     $itemAttachment = $item->attachment;
 
                     if (isset($itemData['attachment']) && $itemData['attachment']) {
-                        // Delete old item attachment if exists
-                        if ($item->attachment && file_exists(public_path($item->attachment))) {
-                            unlink(public_path($item->attachment));
-                        }
+                        DB::afterCommit(fn () => UploadStorage::deleteUnusedAttachment($itemAttachment));
                         $file = $itemData['attachment'];
-                        $name = time() . '_' . $file->getClientOriginalName();
-                        $file->move(public_path('uploads/tickets'), $name);
+                        $name = UploadStorage::legacy($file, 'tickets');
                         $itemAttachment = 'uploads/tickets/' . $name;
                     }
 
@@ -434,8 +426,7 @@ class TicketController extends Controller
                     $itemAttachment = null;
                     if (isset($itemData['attachment']) && $itemData['attachment']) {
                         $file = $itemData['attachment'];
-                        $name = time() . '_' . $file->getClientOriginalName();
-                        $file->move(public_path('uploads/tickets'), $name);
+                        $name = UploadStorage::legacy($file, 'tickets');
                         $itemAttachment = 'uploads/tickets/' . $name;
                     }
 
@@ -456,6 +447,9 @@ class TicketController extends Controller
             // Delete items not in updated list
             $itemsToDelete = array_diff($existingItemIds, $updatedItemIds);
             if (!empty($itemsToDelete)) {
+                foreach (TicketItem::whereIn('id', $itemsToDelete)->pluck('attachment') as $attachment) {
+                    DB::afterCommit(fn () => UploadStorage::deleteUnusedAttachment($attachment));
+                }
                 TicketItem::whereIn('id', $itemsToDelete)->delete();
             }
 

@@ -3,16 +3,74 @@
 namespace App\Http\Controllers\Candidate;
 
 use App\Profile;
+use App\ProfileEducation;
+use App\ProfileReligionDetail;
 use App\ProfileVisitor;
+use App\Support\MobileProfileVisibility;
 use App\Support\SchemaState;
 use App\UserInterest;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use App\Support\MemberAlerts;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class MatchController extends CandidateController
 {
+    public function likedIds(Request $request)
+    {
+        $ids = DB::table('profile_likes')->where('user_id', $this->candidate($request)->id)->pluck('profile_id');
+
+        return response()->json(['data' => $ids])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function shortlists(Request $request)
+    {
+        $request->validate(['page' => 'nullable|integer|min:1']);
+        $ids = DB::table('profile_likes')->where('user_id', $request->user()->id)->select('profile_id');
+        $query = Profile::with(['educations', 'employments', 'familyDetails', 'religionDetails']);
+        MobileProfileVisibility::apply($query, $request);
+        $page = $query
+            ->where('status','active')->whereIn('id',$ids)
+            ->whereRaw("birth_date <= CASE WHEN LOWER(groomorbride) = 'groom' THEN ? ELSE ? END",[now()->subYears(21)->toDateString(),now()->subYears(18)->toDateString()])->orderByDesc('id')->paginate(12);
+
+        return response()->json(['data' => ['matches' => $page->getCollection()->map(fn ($p) => $this->presentPublicProfile($p)), 'pagination' => ['total' => $page->total(), 'current_page' => $page->currentPage(), 'last_page' => $page->lastPage()]]]);
+    }
+
+    public function like(Request $request, int $id)
+    {
+        $actor = $this->candidate($request);
+        $notify = $request->isMethod('post');
+        $me = $actor->profile;
+        abort_if((int) $actor->profile_id === $id, 422, 'Choose another profile.');
+        abort_if($notify && $me?->status !== 'active', 422, 'Complete your profile before liking a match.');
+
+        $target = MobileProfileVisibility::apply(Profile::where('status', 'active'), $request)->find($id);
+        if (! $target?->birth_date || Carbon::parse($target->birth_date)->age < ($this->profileGender($target) === 'groom' ? 21 : 18)) {
+            return response()->json(['success' => false, 'message' => 'This profile is no longer available.'], 404);
+        }
+
+        $created = DB::table('profile_likes')->insertOrIgnore([
+            'user_id' => $actor->id, 'profile_id' => $id, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        // A private bookmark must not send a public like notification.
+        if ($created && $notify && ($recipient = $target->user) && $recipient->id !== $actor->id) {
+            MemberAlerts::once($recipient, 'profile_like', 'like:'.$actor->id, 'New profile like', 'Someone liked your profile.', ['actor_profile_id' => $me->id]);
+        }
+
+        return response()->json(['success' => true, 'data' => ['liked' => true]]);
+    }
+
+    public function unlike(Request $request, int $id)
+    {
+        DB::table('profile_likes')->where('user_id', $this->candidate($request)->id)->where('profile_id', $id)->delete();
+
+        return $request->is('*/shortlists/*')
+            ? response()->noContent()
+            : response()->json(['success' => true, 'data' => ['liked' => false]]);
+    }
+
     public function index(Request $request)
     {
         try {
@@ -30,6 +88,13 @@ class MatchController extends CandidateController
                 'education' => ['nullable', 'string', 'max:255'],
                 'profession' => ['nullable', 'string', 'max:255'],
                 'marital_status' => ['nullable', 'string', 'max:50'],
+                'height_min' => ['nullable', 'numeric', 'min:100', 'max:250'],
+                'height_max' => ['nullable', 'numeric', 'min:100', 'max:250'],
+                'mother_tongue' => ['nullable', 'string', 'max:100'],
+                'country' => ['nullable', 'string', 'max:100'],
+                'state' => ['nullable', 'string', 'max:100'],
+                'verified' => ['nullable', 'boolean'],
+                'with_photo' => ['nullable', 'boolean'],
                 'sort' => ['nullable', 'in:best_match,newest,age_asc,age_desc'],
                 'page' => ['nullable', 'integer', 'min:1'],
                 'per_page' => ['nullable', 'integer', 'min:6', 'max:48'],
@@ -58,6 +123,10 @@ class MatchController extends CandidateController
                 ->where('groomorbride', ucfirst($opposite))
                 ->where('status', 'active')
                 ->whereNotNull('full_name');
+            MobileProfileVisibility::apply($query, $request);
+            if ($request->is('api/v1/mobile/*')) {
+                $query->where('birth_date', '<=', now()->subYears($opposite === 'groom' ? 21 : 18)->toDateString());
+            }
             if ($me->exists) {
                 $query->where('id', '!=', $me->id);
             }
@@ -92,10 +161,13 @@ class MatchController extends CandidateController
                 ->get()
                 ->groupBy('profile_id');
 
-            $matches = $profiles->map(function (Profile $profile) use ($me, $preference, $interests) {
+            $newSince = $sort === 'newest' && $request->is('*/v1/mobile/matches') ? now()->subDays(7) : null;
+            $matches = $profiles->map(function (Profile $profile) use ($me, $preference, $interests, $newSince) {
                 $match = $this->calculateMatch($me, $profile, $preference);
                 $interestRow = $interests->get($profile->id, collect())->first();
+
                 return array_merge($this->presentPublicProfile($profile), [
+                    ...($newSince ? ['is_new' => $profile->created_at?->gte($newSince) && ! $profile->created_at->isFuture()] : []),
                     'match_percentage' => $match['score'],
                     'match_reasons' => $match['reasons'],
                     'interest_id' => $interestRow?->id,
@@ -139,9 +211,10 @@ class MatchController extends CandidateController
             $me = $this->matchingProfile($request, $user);
             $preference = $me->exists ? $me->preference : $user->preference;
 
-            $profile = Profile::with($this->profileRelations())
-                ->where('status', 'active')
-                ->find($id);
+            $query = Profile::with($this->profileRelations())
+                ->where('status', 'active');
+            MobileProfileVisibility::apply($query, $request);
+            $profile = $query->find($id);
 
             if (! $profile) {
                 return response()->json([
@@ -150,6 +223,9 @@ class MatchController extends CandidateController
                 ], 404);
             }
 
+            if ($request->is('api/v1/mobile/*')) {
+                abort_unless($profile->birth_date && Carbon::parse($profile->birth_date)->age >= ($this->profileGender($profile) === 'groom' ? 21 : 18), 404);
+            }
             $match = $this->calculateMatch($me, $profile, $preference);
 
             $interest = UserInterest::where('user_id', $user->id)
@@ -157,10 +233,14 @@ class MatchController extends CandidateController
                 ->first();
 
             if ($profile->id !== $me->id) {
-                ProfileVisitor::firstOrCreate([
+                ProfileVisitor::updateOrCreate([
                     'profile_id' => $profile->id,
                     'visitor_id' => $user->id,
                 ]);
+                if ($profile->user && $profile->user->id !== $user->id) {
+                    \App\Support\MemberAlerts::once($profile->user,'profile_visit','visit:'.$user->id.':'.today()->toDateString(),
+                        'New profile visit','Someone viewed your profile.', ['actor_profile_id'=>$user->profile_id]);
+                }
             }
 
             return response()->json([
@@ -204,7 +284,7 @@ class MatchController extends CandidateController
             $query->orderByRaw('DATE(profiles.created_at) DESC');
             if ($shuffleSeed !== null) {
                 $query->orderByRaw(
-                    'MOD((profiles.id * ?) + 104729, 2147483647) ASC',
+                    '((profiles.id * ?) + 104729) % 2147483647 ASC',
                     [$shuffleSeed]
                 );
             }
@@ -214,6 +294,12 @@ class MatchController extends CandidateController
         } elseif ($sort === 'age_desc') {
             $query->orderBy('profiles.birth_date', 'asc');
         } else {
+            if ($shuffleSeed !== null) {
+                $query->orderByRaw(
+                    '((profiles.id * ?) + 104729) % 2147483647 ASC',
+                    [$shuffleSeed]
+                );
+            }
             $query->orderByDesc('profiles.profile_completion');
             if ($preference) {
                 $ageFrom = (int) ($preference->age_from ?? 0);
@@ -269,12 +355,6 @@ class MatchController extends CandidateController
             $query->orderByRaw(
                 "CASE WHEN profiles.profile_photo IS NOT NULL AND profiles.profile_photo <> '' THEN 1 ELSE 0 END DESC"
             );
-            if ($shuffleSeed !== null) {
-                $query->orderByRaw(
-                    'MOD((profiles.id * ?) + 104729, 2147483647) ASC',
-                    [$shuffleSeed]
-                );
-            }
             $query->orderByRaw('DATE(profiles.updated_at) DESC')
                 ->orderByRaw("CASE WHEN profiles.verification_status = 'Completed' THEN 1 ELSE 0 END DESC");
             $query->orderByDesc('profiles.updated_at');
@@ -285,10 +365,30 @@ class MatchController extends CandidateController
 
     private function applyFilters(Builder $query, array $filters): void
     {
+        foreach (['height_min' => '>=', 'height_max' => '<='] as $field => $operator) {
+            if (isset($filters[$field])) {
+                $query->where('height_cm', $operator, $filters[$field]);
+            }
+        }
+        if (! empty($filters['mother_tongue'])) {
+            $query->where('mother_tongue', $filters['mother_tongue']);
+        }
+        foreach (['country', 'state'] as $field) {
+            if (! empty($filters[$field])) {
+                $query->where('addresses->current->'.$field, $filters[$field]);
+            }
+        }
+        if (! empty($filters['verified'])) {
+            $query->where('verification_status', 'Completed');
+        }
+        if (! empty($filters['with_photo'])) {
+            $query->whereNotNull('profile_photo')->where('profile_photo', '!=', '');
+        }
         if (! empty($filters['q'])) {
             $term = '%'.trim($filters['q']).'%';
             $query->where(function (Builder $inner) use ($term) {
-                foreach (['full_name', 'reg_id', 'phone', 'email', 'birth_place', 'about_me'] as $column) {
+                $columns = request()->is('api/v1/mobile/*') ? ['full_name', 'reg_id'] : ['full_name', 'reg_id', 'phone', 'email', 'birth_place', 'about_me'];
+                foreach ($columns as $column) {
                     $inner->orWhere($column, 'like', $term);
                 }
                 $inner->orWhere('addresses->current->city', 'like', $term)
@@ -350,13 +450,13 @@ class MatchController extends CandidateController
             ->where('status', 'active');
 
         return [
-            'religions' => \App\ProfileReligionDetail::query()
+            'religions' => ProfileReligionDetail::query()
                 ->whereHas('profile', fn (Builder $query) => $query
                     ->where('groomorbride', ucfirst($opposite))
                     ->where('status', 'active'))
                 ->whereNotNull('religion')->where('religion', '!=', '')
                 ->distinct()->orderBy('religion')->limit(120)->pluck('religion')->values(),
-            'castes' => \App\ProfileReligionDetail::query()
+            'castes' => ProfileReligionDetail::query()
                 ->whereHas('profile', fn (Builder $query) => $query
                     ->where('groomorbride', ucfirst($opposite))
                     ->where('status', 'active'))
@@ -370,7 +470,7 @@ class MatchController extends CandidateController
                 ->limit(120)
                 ->pluck('birth_place')
                 ->values(),
-            'educations' => \App\ProfileEducation::query()
+            'educations' => ProfileEducation::query()
                 ->whereHas('profile', fn (Builder $query) => $query
                     ->where('groomorbride', ucfirst($opposite))
                     ->where('status', 'active'))

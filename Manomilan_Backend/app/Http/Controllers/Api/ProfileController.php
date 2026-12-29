@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\DocumentVerification;
 use App\Http\Controllers\Controller;
 use App\Models\CandidateNotification;
@@ -16,6 +18,7 @@ use App\Preference;
 use App\Profile;
 use App\Support\NriProfileScope;
 use App\Support\SchemaState;
+use App\Support\ProfileMediaRules;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -250,12 +253,7 @@ class ProfileController extends Controller
                     });
                 })
                 ->when($gender && $gender !== 'all', fn ($query) => $query->where('profiles.groomorbride', ucfirst(strtolower($gender))))
-                ->when($verificationStatus === 'verified', function ($query) {
-                    $query->where('profiles.verification_status', 'Completed');
-                })
-                ->when($verificationStatus === 'unverified', function ($query) {
-                    $query->where('profiles.verification_status', 'Pending');
-                })
+                ->when($verificationStatus, fn ($query) => $this->applyVerificationStatusFilter($query, $verificationStatus))
                 ->when($ageFrom !== null, function ($query) use ($ageFrom, $today) {
                     $query->where('profiles.birth_date', '<=', $today->copy()->subYears($ageFrom)->toDateString());
                 })
@@ -272,11 +270,11 @@ class ProfileController extends Controller
         $inactiveView = $request->boolean('inactive');
         $base = (clone $baseAll)->where('profiles.status', $inactiveView ? 'deactive' : 'active');
 
-        $stats = (clone $base)
-            ->selectRaw('COUNT(*) AS total')
-            ->selectRaw("SUM(CASE WHEN profiles.verification_status = 'Completed' THEN 1 ELSE 0 END) AS verified")
-            ->selectRaw("SUM(CASE WHEN profiles.verification_status = 'Pending' THEN 1 ELSE 0 END) AS unverified")
-            ->first();
+        $stats = (object) [
+            'total' => (clone $base)->count(),
+            'verified' => $this->applyVerificationStatusFilter(clone $base, 'verified')->count(),
+            'unverified' => $this->applyVerificationStatusFilter(clone $base, 'unverified')->count(),
+        ];
 
         $inactiveTotal = (clone $baseAll)
             ->where('profiles.status', '!=', 'active')
@@ -348,6 +346,23 @@ class ProfileController extends Controller
                 'message' => 'Something went wrong. Please try again later.',
             ], 500);
         }
+    }
+
+    private function applyVerificationStatusFilter($query, string $status)
+    {
+        if ($status === 'verified') {
+            return $query->requiredDocumentsVerified();
+        }
+
+        if ($status === 'unverified') {
+            $verifiedProfiles = Profile::query()
+                ->requiredDocumentsVerified()
+                ->select('profiles.id');
+
+            return $query->whereNotIn('profiles.id', $verifiedProfiles);
+        }
+
+        return $query;
     }
 
     public function export(Request $request)
@@ -425,12 +440,7 @@ class ProfileController extends Controller
                 });
             })
             ->when($gender && $gender !== 'all', fn ($query) => $query->where('profiles.groomorbride', ucfirst(strtolower($gender))))
-            ->when($verificationStatus === 'verified', function ($query) {
-                $query->where('profiles.verification_status', 'Completed');
-            })
-            ->when($verificationStatus === 'unverified', function ($query) {
-                $query->where('profiles.verification_status', 'Pending');
-            })
+            ->when($verificationStatus, fn ($query) => $this->applyVerificationStatusFilter($query, $verificationStatus))
             ->when($ageFrom !== null, function ($query) use ($ageFrom, $today) {
                 $query->where('profiles.birth_date', '<=', $today->copy()->subYears($ageFrom)->toDateString());
             })
@@ -1028,15 +1038,18 @@ class ProfileController extends Controller
             'other_expectations' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'documents' => ['sometimes', 'array'],
             'documents.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:51200'],
-            'profilePhoto' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'full_body_photo' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'half_body_photo' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'selfie_photo' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'profilePhoto' => ['sometimes', ...ProfileMediaRules::imageRules('nullable')],
+            'full_body_photo' => ['sometimes', ...ProfileMediaRules::imageRules('nullable')],
+            'half_body_photo' => ['sometimes', ...ProfileMediaRules::imageRules('nullable')],
+            'selfie_photo' => ['sometimes', ...ProfileMediaRules::imageRules('nullable')],
             'candidate_photos' => ['sometimes', 'array', 'max:10'],
-            'candidate_photos.*' => ['image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'candidate_photos.*' => ['required', 'file'],
             'remove_photos' => ['sometimes', 'array'],
             'remove_photos.*' => ['required', 'string', 'max:2000'],
         ];
+        foreach ($request->file('candidate_photos', []) as $index => $file) {
+            $rules["candidate_photos.$index"] = ProfileMediaRules::galleryItemRules($file);
+        }
 
         $data = $request->validate($rules);
 
@@ -1050,35 +1063,34 @@ class ProfileController extends Controller
             ]);
         }
 
-        $storedDocuments = [];
-        foreach (self::DOCUMENT_KEYS as $key) {
-            if ($request->hasFile('documents.'.$key)) {
-                $storedDocuments[$key] = $request->file('documents.'.$key)->store('candidate_documents', 'public');
-            }
-        }
-
-        $storedPhotos = [];
-        foreach ([
-            'profilePhoto' => 'profile_photo',
-            'full_body_photo' => 'full_body_photo',
-            'half_body_photo' => 'half_body_photo',
-            'selfie_photo' => 'selfie_photo',
-        ] as $input => $key) {
-            if ($request->hasFile($input)) {
-                $storedPhotos[$key] = $request->file($input)->store('candidate_images', 'public');
-            }
-        }
-        if ($request->hasFile('candidate_photos')) {
-            $storedPhotos['candidate_photos'] = collect($request->file('candidate_photos'))
-                ->map(fn ($file) => $file->store('candidate_images', 'public'))
-                ->values()
-                ->all();
-        }
-
-        $oldDocuments = [];
-        $oldPhotoPaths = [];
-
+        $storedDocuments = $storedPhotos = [];
         try {
+            foreach (self::DOCUMENT_KEYS as $key) {
+                if ($request->hasFile('documents.'.$key)) {
+                    $storedDocuments[$key] = UploadStorage::store($request->file('documents.'.$key), 'candidate_documents');
+                }
+            }
+
+            foreach ([
+                'profilePhoto' => 'profile_photo',
+                'full_body_photo' => 'full_body_photo',
+                'half_body_photo' => 'half_body_photo',
+                'selfie_photo' => 'selfie_photo',
+            ] as $input => $key) {
+                if ($request->hasFile($input)) {
+                    $storedPhotos[$key] = UploadStorage::store($request->file($input), 'candidate_images');
+                }
+            }
+            if ($request->hasFile('candidate_photos')) {
+                $storedPhotos['candidate_photos'] = collect($request->file('candidate_photos'))
+                    ->map(fn ($file) => UploadStorage::store($file, 'candidate_images'))
+                    ->values()
+                    ->all();
+            }
+
+            $oldDocuments = [];
+            $oldPhotoPaths = [];
+
             DB::transaction(function () use ($profile, $data, $storedDocuments, $storedPhotos, &$oldDocuments, &$oldPhotoPaths) {
                 $locked = Profile::lockForUpdate()->findOrFail($profile->id);
                 $columns = Schema::getColumnListing((new Profile)->getTable());
@@ -1364,6 +1376,7 @@ class ProfileController extends Controller
                 $locked->syncDocumentVerificationStatus();
             });
 
+            $storedDocuments = $storedPhotos = [];
             foreach ($oldDocuments as $path) {
                 $this->deleteStoredFile($path);
             }
@@ -1374,21 +1387,21 @@ class ProfileController extends Controller
             return $this->show($request, $id);
         } catch (ValidationException $e) {
             foreach ($storedDocuments as $path) {
-                Storage::disk('public')->delete($path);
+                Storage::disk(UploadStorage::disk($path))->delete($path);
             }
             foreach ($storedPhotos as $value) {
                 foreach (is_array($value) ? $value : [$value] as $path) {
-                    Storage::disk('public')->delete($path);
+                    Storage::disk(UploadStorage::disk($path))->delete($path);
                 }
             }
             throw $e;
         } catch (Throwable $e) {
             foreach ($storedDocuments as $path) {
-                Storage::disk('public')->delete($path);
+                Storage::disk(UploadStorage::disk($path))->delete($path);
             }
             foreach ($storedPhotos as $value) {
                 foreach (is_array($value) ? $value : [$value] as $path) {
-                    Storage::disk('public')->delete($path);
+                    Storage::disk(UploadStorage::disk($path))->delete($path);
                 }
             }
             report($e);
@@ -1533,12 +1546,7 @@ class ProfileController extends Controller
                 return response()->json(['message' => 'Document not found.'], 404);
             }
 
-            $filePath = $this->localUploadPath($path);
-            if ($filePath && is_file($filePath) && ! unlink($filePath)) {
-                report(new \RuntimeException('Deleted document reference but failed to remove its uploaded file.'));
-
-                return response()->json(['message' => 'Document reference was removed, but its file could not be deleted.'], 500);
-            }
+            UploadStorage::removeUnused([$path]);
 
             return response()->json(['message' => 'Document deleted successfully.']);
         } catch (Throwable $e) {
@@ -1901,7 +1909,6 @@ class ProfileController extends Controller
 
                     if (
                         $newStatus === 'rejected'
-                        && $newRemarks !== ''
                         && ($previousStatus !== 'rejected' || $previousRemarks !== $newRemarks)
                     ) {
                         $rejectedDocuments[] = [
@@ -2203,6 +2210,10 @@ class ProfileController extends Controller
             return null;
         }
 
+        if (preg_match('#^(candidate_documents|profile_documents|melava_birth_docs)/[^/]+$#D', $path)
+            && Storage::disk('local')->fileExists($path)) {
+            return Storage::disk('local')->path($path);
+        }
         $relativePaths = [$path];
         foreach ([
             'uploads/profile_photos/',
@@ -2365,13 +2376,7 @@ class ProfileController extends Controller
             return;
         }
 
-        $file = $this->localUploadPath($path);
-        if ($file && is_file($file)) {
-            @unlink($file);
-            return;
-        }
-
-        Storage::disk('public')->delete(ltrim(str_replace('\\', '/', $path), '/'));
+        UploadStorage::removeUnused([$path]);
     }
 
     private function profilePhotoPaths(Profile $profile, array $photos): array
@@ -2493,6 +2498,11 @@ class ProfileController extends Controller
         }
 
         $path = ltrim($path, '/');
+
+        $relative = preg_replace('#^(storage/app/public|storage|public)/#', '', $path);
+        if (UploadStorage::disk($relative) === 'local') {
+            return UploadStorage::preview($relative);
+        }
 
         if (str_starts_with($path, 'storage/app/public/')) {
             $path = 'storage/'.substr($path, strlen('storage/app/public/'));

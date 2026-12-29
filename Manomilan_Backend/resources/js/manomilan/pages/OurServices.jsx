@@ -2,26 +2,26 @@ import { useEffect, useRef, useState } from "react";
 
 // Top 4 stat cards. target = number the counter animates up to.
 const STATS = [
-  { target: 11351, label: "Total Profiles", icon: "fa-users" },
-  { target: 8420, label: "Successful Matches", icon: "fa-ring" },
-  { target: 10300, label: "Verified Profiles", icon: "fa-globe" },
-  { target: 5, label: "Years of Match-Making", icon: "fa-heart" },
+  { target: 11351, label: "Total Profiles", icon: "bi-people-fill" },
+  { target: 8420, label: "Successful Matches", icon: "bi-hearts" },
+  { target: 10300, label: "Verified Profiles", icon: "bi-globe" },
+  { target: 5, label: "Years of Match-Making", icon: "bi-heart-fill" },
 ];
 
 // Bottom 3 feature cards.
 const FEATURES = [
   {
-    icon: "fa-shield-alt",
+    icon: "bi-shield-check",
     title: "100% Verified Profiles",
     text: "All profiles undergo strict verification to ensure safety and genuineness, giving you a secure platform for searching.",
   },
   {
-    icon: "fa-search-dollar",
+    icon: "bi-search",
     title: "Advanced Filter Search",
     text: "Filter profiles based on sect, sub-sect, location, education, and profession to find highly compatible matches instantly.",
   },
   {
-    icon: "fa-handshake",
+    icon: "bi-people",
     title: "Dedicated Support",
     text: "Receive personalized assistance from our relationship managers to guide you through the matching and introduction process.",
   },
@@ -86,7 +86,7 @@ export default function OurServices() {
                 </div>
                 <div className="os-stat-label">{s.label}</div>
                 <div className="os-stat-icon">
-                  <i className={`fas ${s.icon}`} />
+                  <i className={`bi ${s.icon}`} />
                 </div>
               </div>
             ))}
@@ -96,7 +96,7 @@ export default function OurServices() {
             {FEATURES.map((f) => (
               <div key={f.title} className="os-feature">
                 <div className="os-feature-icon">
-                  <i className={`fas ${f.icon}`} />
+                  <i className={`bi ${f.icon}`} />
                 </div>
                 <h3>{f.title}</h3>
                 <p>{f.text}</p>

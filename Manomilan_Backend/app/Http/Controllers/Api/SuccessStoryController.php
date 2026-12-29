@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use App\SuccessStory;
 use Illuminate\Http\Request;
@@ -214,7 +216,7 @@ class SuccessStoryController extends Controller
                 'wedding_photo',
             ] as $field) {
                 if ($request->hasFile($field)) {
-                    $path = $request->file($field)->store('success_stories', 'public');
+                    $path = UploadStorage::store($request->file($field), 'success_stories');
                     if ($path === false) {
                         throw new RuntimeException("Unable to store {$field}.");
                     }
@@ -225,6 +227,7 @@ class SuccessStoryController extends Controller
             }
 
             $story = DB::transaction(fn () => SuccessStory::create($data));
+            $uploadedPaths = [];
 
             return response()->json([
                 'success' => true,
@@ -302,7 +305,7 @@ class SuccessStoryController extends Controller
                 'wedding_photo',
             ] as $field) {
                 if ($request->hasFile($field)) {
-                    $path = $request->file($field)->store('success_stories', 'public');
+                    $path = UploadStorage::store($request->file($field), 'success_stories');
                     if ($path === false) {
                         throw new RuntimeException("Unable to store {$field}.");
                     }
@@ -320,7 +323,8 @@ class SuccessStoryController extends Controller
                     throw new RuntimeException('Success story update was not persisted.');
                 }
             });
-            $this->deleteMediaFiles($replacedPaths);
+            $uploadedPaths = [];
+            DB::afterCommit(fn () => $this->deleteMediaFiles($replacedPaths));
 
             return response()->json([
                 'success' => true,
@@ -369,7 +373,7 @@ class SuccessStoryController extends Controller
                     throw new RuntimeException('Success story deletion was not persisted.');
                 }
             });
-            $this->deleteMediaFiles($paths);
+            DB::afterCommit(fn () => $this->deleteMediaFiles($paths));
 
             return response()->json([
                 'success' => true,
@@ -432,7 +436,8 @@ class SuccessStoryController extends Controller
     {
         foreach (array_unique(array_filter($paths)) as $path) {
             try {
-                if (Storage::disk('public')->exists($path)
+                $path = preg_replace('#^uploads/success_stories/#', 'success_stories/', $path);
+                if (dirname($path) === 'success_stories' && Storage::disk('public')->exists($path)
                     && !Storage::disk('public')->delete($path)) {
                     report(new RuntimeException("Unable to delete success story image: {$path}"));
                 }

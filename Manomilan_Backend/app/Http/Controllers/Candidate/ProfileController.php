@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Candidate;
 
+use App\Services\UploadStorage;
+
 use App\DocumentVerification;
 use App\Models\CandidateNotification;
 use App\ProfileDocument;
@@ -10,6 +12,7 @@ use App\Http\Requests\Candidate\UpdateProfileRequest;
 use App\Http\Requests\Candidate\UploadDocumentsRequest;
 use App\Http\Requests\Candidate\UploadPhotoRequest;
 use App\Services\CandidateProfileService;
+use App\Support\ProfileMediaRules;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -30,16 +33,51 @@ class ProfileController extends CandidateController
         'medicalFitnessCertificate' => 'medical_fitness_certificate',
     ];
 
+    public function introduction(Request $request)
+    {
+        $profile = $this->candidate($request)->profile()->first();
+        abort_unless($profile, 422, 'Create your profile before adding a video.');
+        $disk = Storage::disk('local');
+        $folder = 'introductions';
+        $prefix = $request->user()->id.'-'.$profile->id.'-';
+        $findVideoPath = function () use ($disk, $folder, $prefix): ?string {
+            foreach ($disk->files($folder) as $candidatePath) {
+                if (str_starts_with(basename($candidatePath), $prefix)) {
+                    return $candidatePath;
+                }
+            }
+
+            return null;
+        };
+        $path = $findVideoPath();
+        if ($request->isMethod('post')) {
+            $request->validate(['video' => ProfileMediaRules::videoRules()]);
+            $video = $request->file('video');
+            $newPath = UploadStorage::store($video, $folder, $prefix);
+            if ($path) {
+                DB::afterCommit(fn () => $disk->delete($path));
+            }
+            $path = $newPath;
+        } elseif ($request->isMethod('delete')) {
+            abort_unless($path, 503);
+            DB::afterCommit(fn () => $disk->delete($path));
+            $path = null;
+        } elseif ($request->boolean('play')) {
+            abort_unless($path && $disk->exists($path), 404);
+            return response()->file($disk->path($path), [
+                'Content-Type' => $disk->mimeType($path),
+                'Cache-Control' => 'private, no-store',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+        return response()->json(['data' => ['available' => (bool) ($path && $disk->exists($path))]]);
+    }
+
     public function show(Request $request)
     {
         try {
             $user = $this->candidate($request);
             $profile = $this->candidateProfile($request);
-            if ($profile) {
-                $profile->calculateCompletionPercentage();
-                $profile->refresh();
-            }
-
             return response()->json([
                 'success' => true,
                 'data' => [
@@ -220,7 +258,7 @@ class ProfileController extends CandidateController
         $committed = false;
 
         try {
-            $newPath = $request->file('photo')->store('candidate_images', 'public');
+            $newPath = UploadStorage::store($request->file('photo'), 'candidate_images');
 
             DB::transaction(function () use ($profile, $newPath, &$oldPath) {
                 $locked = Profile::lockForUpdate()->find($profile->id);
@@ -297,9 +335,9 @@ class ProfileController extends CandidateController
     public function uploadBodyPhotos(Request $request)
     {
         $validated = $request->validate([
-            'full_body_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'half_body_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'selfie_photo' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'full_body_photo' => ProfileMediaRules::imageRules('nullable'),
+            'half_body_photo' => ProfileMediaRules::imageRules('nullable'),
+            'selfie_photo' => ProfileMediaRules::imageRules('nullable'),
         ]);
 
         $photoFields = ['full_body_photo', 'half_body_photo', 'selfie_photo'];
@@ -319,10 +357,7 @@ class ProfileController extends CandidateController
         try {
             foreach ($photoFields as $field) {
                 if ($request->hasFile($field)) {
-                    $stored[$field] = $request->file($field)->store(
-                        'candidate_images',
-                        'public'
-                    );
+                    $stored[$field] = UploadStorage::store($request->file($field), 'candidate_images');
                 }
             }
 
@@ -355,7 +390,7 @@ class ProfileController extends CandidateController
             $this->rethrowClientError($e);
             if (! $committed) {
                 foreach ($stored as $path) {
-                    Storage::disk('public')->delete($path);
+                    Storage::disk(UploadStorage::source($path))->delete($path);
                 }
             }
             report($e);
@@ -413,10 +448,27 @@ class ProfileController extends CandidateController
 
     public function uploadAdditionalPhotos(Request $request)
     {
-        $request->validate([
+        $mobile = $request->attributes->get('mobile.effective');
+        $limit = (int) ($mobile['policy']['photoLimit'] ?? 4);
+        $replace = null;
+        $oldPath = null;
+        if ($request->filled('replace_url')) {
+            abort_unless(isset($mobile['items']['photos.delete']), 403);
+            $replace = $request->validate([
+                'replace_url' => 'required|string|max:2048',
+                'photos' => 'required|array|size:1',
+                'photos.0' => ProfileMediaRules::imageRules('required'),
+            ])['replace_url'];
+        }
+        $files = $request->file('photos', []);
+        $rules = [
             'photos' => ['required', 'array', 'min:1', 'max:4'],
-            'photos.*' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-        ]);
+            'photos.*' => ['required', 'file'],
+        ];
+        foreach ($files as $index => $file) {
+            $rules["photos.$index"] = ProfileMediaRules::galleryItemRules($file);
+        }
+        $request->validate($rules);
 
         $user = $this->candidate($request);
         $profile = $this->candidateProfile($request, true);
@@ -425,30 +477,44 @@ class ProfileController extends CandidateController
 
         try {
             foreach ($request->file('photos', []) as $photo) {
-                $stored[] = $photo->store('candidate_images', 'public');
+                $stored[] = UploadStorage::store($photo, 'candidate_images');
             }
 
-            DB::transaction(function () use ($profile, $stored) {
+            DB::transaction(function () use ($profile, $stored, $limit, $replace, &$oldPath) {
                 $locked = Profile::lockForUpdate()->findOrFail($profile->id);
                 $existing = $this->normalizePathList($locked->getRawOriginal('additional_photos'));
 
-                if (count($existing) + count($stored) > 4) {
-                    throw ValidationException::withMessages([
-                        'photos' => ['You can keep up to four additional photos on your profile.'],
-                    ]);
+                if ($replace !== null) {
+                    // Compare against the locked profile so a stale preview cannot replace a different file.
+                    $index = array_search($replace, array_map(fn ($path) => $this->fileUrl($path), $existing), true);
+                    if ($index === false || !preg_match('/\.(jpe?g|png|webp)$/i', $existing[$index])) {
+                        throw ValidationException::withMessages(['photos' => ['Refresh your photos and try again.']]);
+                    }
+                    $oldPath = $existing[$index];
+                    $existing[$index] = $stored[0];
+                    if (in_array($oldPath, $existing, true)) {
+                        $oldPath = null;
+                    }
+                } else {
+                    if (count($existing) + count($stored) > $limit) {
+                        throw ValidationException::withMessages(['photos' => ["Additional media limit: $limit."]]);
+                    }
+                    $existing = array_merge($existing, $stored);
                 }
-
-                $locked->additional_photos = array_merge($existing, $stored);
+                $locked->additional_photos = $existing;
                 $locked->save();
                 $this->refreshCompletion($locked);
             });
             $committed = true;
+            if ($oldPath !== null) {
+                $this->deleteStoredFile($oldPath);
+            }
 
             $freshProfile = Profile::with(['user', 'preference'])->findOrFail($profile->id);
 
             return response()->json([
                 'success' => true,
-                'message' => 'Additional photos uploaded successfully.',
+                'message' => 'Additional media uploaded successfully.',
                 'data' => [
                     'profile' => $this->presentOwnProfile($freshProfile, $user),
                 ],
@@ -456,7 +522,7 @@ class ProfileController extends CandidateController
         } catch (Throwable $e) {
             if (! $committed) {
                 foreach ($stored as $path) {
-                    Storage::disk('public')->delete($path);
+                    Storage::disk(UploadStorage::source($path))->delete($path);
                 }
             }
             $this->rethrowClientError($e);
@@ -482,7 +548,7 @@ class ProfileController extends CandidateController
 
                 if (! array_key_exists($index, $photos)) {
                     throw ValidationException::withMessages([
-                        'index' => ['This additional photo was not found.'],
+                        'index' => ['This additional media item was not found.'],
                     ]);
                 }
 
@@ -525,10 +591,7 @@ class ProfileController extends CandidateController
         try {
             foreach (self::DOCUMENT_KEYS as $key) {
                 if ($request->hasFile($key)) {
-                    $stored[$key] = $request->file($key)->store(
-                        'candidate_documents',
-                        'public'
-                    );
+                    $stored[$key] = UploadStorage::store($request->file($key), 'candidate_documents');
                 }
             }
 
@@ -589,7 +652,7 @@ class ProfileController extends CandidateController
 
             if (! $committed) {
                 foreach ($stored as $path) {
-                    Storage::disk('public')->delete($path);
+                    Storage::disk(UploadStorage::source($path))->delete($path);
                 }
             }
 
@@ -675,22 +738,11 @@ class ProfileController extends CandidateController
             $directory = str_starts_with($legacyPath, 'documents/')
                 ? 'candidate_documents'
                 : 'candidate_images';
-            Storage::disk('public')->delete($directory.'/'.basename($legacyPath));
+            UploadStorage::removeUnused([$directory.'/'.basename($legacyPath)]);
 
             return;
         }
 
-        if (str_starts_with($path, 'candidate_images/') || str_starts_with($path, 'candidate_documents/')) {
-            Storage::disk('public')->delete($path);
-
-            return;
-        }
-
-        if (str_starts_with($path, 'uploads/')) {
-            $fullPath = public_path($path);
-            if (is_file($fullPath)) {
-                @unlink($fullPath);
-            }
-        }
+        UploadStorage::removeUnused([$path]);
     }
 }

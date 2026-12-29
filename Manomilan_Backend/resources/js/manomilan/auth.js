@@ -16,7 +16,7 @@ export const isAdminRole = (role) => ADMIN_ROLES.includes(role);
 
 const isCandidateUser = (user) => {
   if (user?.role?.name) {
-    return String(user.role.name).trim().toLowerCase() === "candidate";
+    return !!user.role.candidate_portal || String(user.role.name).trim().toLowerCase() === "candidate";
   }
 
   const portal = String(user?.portal || "").trim().toLowerCase();

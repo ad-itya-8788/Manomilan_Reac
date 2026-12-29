@@ -36,6 +36,12 @@ const valueOrDash = (value) => {
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+const numericStyle = (value) => {
+  if (value === "" || value === null || value === undefined) return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+};
+
 function DraggableItem({
   as: Element = "div",
   canvasRef,
@@ -164,6 +170,7 @@ function DraggableItem({
   return (
     <Element
       className={classNames}
+      data-idc-element={positionKey}
       style={{
         position: "absolute",
         left: `${position.x}%`,
@@ -254,15 +261,29 @@ export default function IdCardPreview({
     };
   };
   const textStyleFor = (key) => settings.textStyles?.[key] || {};
-  const fieldBackgroundStyle = (key) => {
-    const backgroundColor = textStyleFor(key).backgroundColor;
-    if (!backgroundColor) return {};
-    if (backgroundColor === "transparent") {
-      return { background: "none", borderColor: "transparent" };
+  const elementBoxStyle = (key) => {
+    const textStyle = textStyleFor(key);
+    const style = {};
+    if (textStyle.backgroundColor) {
+      if (textStyle.backgroundColor === "transparent") {
+        style.background = "none";
+        if (!textStyle.borderColor) style.borderColor = "transparent";
+      } else {
+        style.background = textStyle.backgroundColor;
+      }
     }
-    return {
-      backgroundColor,
-    };
+    if (textStyle.borderColor) style.borderColor = textStyle.borderColor;
+    const borderWidth = numericStyle(textStyle.borderWidth);
+    if (borderWidth !== null) style.borderWidth = `${Math.max(0, borderWidth)}mm`;
+    if (textStyle.borderStyle) {
+      style.borderStyle = textStyle.borderStyle;
+      if (borderWidth === null && textStyle.borderStyle !== "none") style.borderWidth = "0.25mm";
+    } else if (borderWidth !== null && borderWidth > 0) {
+      style.borderStyle = "solid";
+    }
+    const borderRadius = numericStyle(textStyle.borderRadius);
+    if (borderRadius !== null) style.borderRadius = `${Math.max(0, borderRadius)}mm`;
+    return style;
   };
   const textLayoutStyle = (key, baseScale = 1) => {
     const textStyle = textStyleFor(key);
@@ -276,8 +297,13 @@ export default function IdCardPreview({
   };
   const textEmphasisStyle = (key) => {
     const textStyle = textStyleFor(key);
+    const fontWeight = numericStyle(textStyle.fontWeight);
     return {
-      ...(typeof textStyle.bold === "boolean" ? { fontWeight: textStyle.bold ? 800 : 400 } : {}),
+      ...(fontWeight !== null
+        ? { fontWeight }
+        : typeof textStyle.bold === "boolean"
+          ? { fontWeight: textStyle.bold ? 800 : 400 }
+          : {}),
       ...(textStyle.color ? { color: textStyle.color } : {}),
     };
   };
@@ -379,6 +405,7 @@ export default function IdCardPreview({
       className={`idc-photo ${photo ? "" : "is-empty"}`.trim()}
       style={{
         borderColor: settings.borderColor || "#d7ad55",
+        ...elementBoxStyle("photo"),
       }}
     >
       {photo
@@ -411,6 +438,7 @@ export default function IdCardPreview({
             onSizeChange={onSizeChange}
             onEditText={onEditText}
             className="idc-header"
+            style={elementBoxStyle("branding")}
           >
             <img src="/img/aaryan-manomilan-logo.png" alt="Aaryans Manomilan logo" className="idc-logo" draggable="false" />
             <span className="idc-header-divider" aria-hidden="true" />
@@ -419,10 +447,14 @@ export default function IdCardPreview({
             </div>
             <span
               className="idc-card-badge"
-              style={{ ...textLayoutStyle("cardBadge", 0.72), ...textEmphasisStyle("cardBadge") }}
+              data-idc-element="cardBadge"
+              style={{ ...elementBoxStyle("cardBadge"), ...textLayoutStyle("cardBadge", 0.72), ...textEmphasisStyle("cardBadge") }}
+              onPointerDown={canEdit ? (event) => {
+                event.stopPropagation();
+              } : undefined}
               onClick={canEdit ? (event) => {
                 event.stopPropagation();
-                onSelectElement?.("branding");
+                onSelectElement?.("cardBadge");
                 onEditText?.("cardBadge", event);
               } : undefined}
             ><IdCard size={16} /> ID Card</span>
@@ -432,8 +464,8 @@ export default function IdCardPreview({
         {photoNode}
 
         {fields.map((field) => {
-          const backgroundStyle = fieldBackgroundStyle(field.key);
           const fieldStyle = textStyleFor(field.key);
+          const boxStyle = elementBoxStyle(field.key);
           return (
           <DraggableItem
             key={field.key}
@@ -449,12 +481,12 @@ export default function IdCardPreview({
             onSizeChange={onSizeChange}
             onEditText={onEditText}
             className={`idc-field ${field.strong ? "is-strong" : ""} ${field.id ? "is-id" : ""} ${field.key === "name" ? "is-name" : ""}`.trim()}
-            style={{ textAlign: settings.align || "left", ...backgroundStyle }}
+            style={{ textAlign: settings.align || "left", ...boxStyle }}
           >
             {fieldStyle.showIcon !== false ? (
               <span
                 className="idc-field-icon"
-                style={backgroundStyle.background === "none" ? { background: "none" } : undefined}
+                style={fieldStyle.backgroundColor === "transparent" ? { background: "none" } : undefined}
               ><field.icon size={16} strokeWidth={2.1} /></span>
             ) : null}
             <span className="idc-field-copy" style={textLayoutStyle(field.key)}>
@@ -481,7 +513,7 @@ export default function IdCardPreview({
             onSizeChange={onSizeChange}
             onEditText={onEditText}
             className="idc-custom"
-            style={{ ...textLayoutStyle("customText", 0.56), ...textEmphasisStyle("customText") }}
+            style={{ ...elementBoxStyle("customText"), ...textLayoutStyle("customText", 0.56), ...textEmphasisStyle("customText") }}
           >
             {settings.customText}
           </DraggableItem>
@@ -502,6 +534,7 @@ export default function IdCardPreview({
             onSizeChange={onSizeChange}
             onEditText={onEditText}
             className="idc-footer"
+            style={elementBoxStyle("footer")}
           >
             {show("showFooterQr") ? <div className="profile-qr-placeholder" aria-hidden="true" /> : null}
             {footerText ? (

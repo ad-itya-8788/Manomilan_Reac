@@ -60,6 +60,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_password_changed' => 'boolean',
+            'web_access' => 'boolean', 'app_access' => 'boolean', 'blocked_at' => 'datetime', 'last_login_at' => 'datetime',
         ];
     }
 
@@ -73,33 +74,19 @@ class User extends Authenticatable
         return $this->belongsTo(\App\Role::class, 'role_id');
     }
 
-    public function hasModulePermission(string $moduleKey, string $permission): bool
+    public function hasModulePermission(string $moduleKey, string $permission, ?string $platform = null): bool
     {
-        if ($this->isSuperAdmin()) {
-            return true;
-        }
-
-        $actionColumn = ModulePermission::ACTIONS[$permission] ?? null;
-        if (! $actionColumn) {
-            return false;
-        }
-
-        $cacheKey = $moduleKey.'|'.$permission;
+        $platform ??= \App\Support\AccessControl::platform(); $cacheKey = $platform.'|'.$moduleKey.'|'.$permission;
         if (array_key_exists($cacheKey, $this->modulePermissionCache)) {
             return $this->modulePermissionCache[$cacheKey];
         }
 
-        return $this->modulePermissionCache[$cacheKey] = ModulePermission::query()
-            ->where('role_id', $this->role_id)
-            ->whereHas('role', fn ($query) => $query->where('is_active', true))
-            ->whereHas('module', fn ($query) => $query
-                ->where('module_key', $moduleKey)
-                ->where('status', true))
-            ->where(fn ($query) => $query
-                ->where($actionColumn, true)
-                ->orWhere('can_manage', true))
-            ->exists();
+        return $this->modulePermissionCache[$cacheKey] = \App\Support\AccessControl::allows($this, $moduleKey, $permission, $platform);
     }
+
+    public function clearModulePermissionCache(): void { $this->modulePermissionCache = []; }
+
+    public function additionalRoles() { return $this->belongsToMany(\App\Role::class, 'user_roles')->withTimestamps(); }
 
     public function isSuperAdmin(): bool
     {
@@ -111,7 +98,7 @@ class User extends Authenticatable
     public function portal(): string
     {
         if ($this->role) {
-            return strtolower(trim((string) $this->role->name)) === 'candidate'
+            return ($this->role->candidate_portal || strtolower(trim((string) $this->role->name)) === 'candidate')
                 ? 'candidate'
                 : 'admin';
         }

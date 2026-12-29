@@ -11,6 +11,7 @@ import {
   getCandidateProfile, getUnreadInterestCount, getUnreadNotificationCount, peekCandidateProfile,
 } from "../api";
 import "../candidate.css";
+import { CandidateAccessProvider, useCandidateAccess } from "../access-context";
 
 const TABS = [
   ["/candidate", "Home", Home],
@@ -19,7 +20,13 @@ const TABS = [
   ["/candidate/melava-receipts", "Receipts", ReceiptText],
 ];
 
-export default function CandidateLayout({ currentPath, candidateInfo, children }) {
+import WebsiteForms from "../../components/WebsiteForms";
+
+export default function CandidateLayout(props) {
+  return <CandidateAccessProvider><CandidateLayoutContent {...props} /></CandidateAccessProvider>;
+}
+function CandidateLayoutContent({ currentPath, candidateInfo, children }) {
+  const access = useCandidateAccess();
   const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
@@ -195,7 +202,7 @@ export default function CandidateLayout({ currentPath, candidateInfo, children }
               </section>
             ) : null}
 
-          <main className="mm-main cnd-content">{children}</main>
+          <main className="mm-main cnd-content">{access.pathAllowed(currentPath) ? <><WebsiteForms key={currentPath} path={currentPath} />{children}</> : <section role="status" className="cnd-card"><h2>{access.ready ? "Access updated" : access.error ? "Access unavailable" : "Loading your access"}</h2><p>{access.error || (access.ready ? "Your administrator has restricted this page. Choose an available option from the menu." : "Checking your permissions...")}</p></section>}</main>
           <footer className="cnd-footer">
             <span>&copy; {new Date().getFullYear()} Aaryans Manomilan. All rights reserved.</span>
             <span>Candidate Portal</span>
@@ -204,7 +211,7 @@ export default function CandidateLayout({ currentPath, candidateInfo, children }
 
       <nav className="mm-bottom-nav" aria-label="Candidate mobile navigation">
         <div className="mm-bottom-nav-content">
-          {TABS.map(([path, label, Icon]) => {
+          {TABS.filter(([path]) => access.pathAllowed(path)).map(([path, label, Icon]) => {
             const active = currentPath === path
               || (path === "/candidate/interests-received"
                 && (currentPath === "/candidate/interests-sent" || currentPath?.includes("interests")));

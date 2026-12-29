@@ -14,7 +14,7 @@ class ChangePasswordController extends Controller
     {
         $user = $request->user();
         $rules = [
-            'new_password' => ['required', 'string', 'min:6', 'max:255', 'confirmed'],
+            'new_password' => ['required', 'string', 'min:'.($user->portal() === 'admin' ? \App\Support\AccessControl::settings()['password_min_length'] : 6), 'max:255', 'confirmed'],
         ];
 
         if ($user->is_password_changed) {

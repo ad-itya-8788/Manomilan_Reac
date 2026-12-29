@@ -39,7 +39,7 @@ export default function ContactUs() {
 
                 <div className="cu-office-body">
                   <div className="cu-address">
-                    <i className="fas fa-map-marker-alt" />
+                    <i className="bi bi-geo-alt-fill" />
                     <p>
                       {OFFICE.address.map((line, k) => (
                         <span key={k}>
@@ -52,7 +52,7 @@ export default function ContactUs() {
 
                   <div className="cu-info">
                     <div className="cu-row">
-                      <div className="cu-dot"><i className="far fa-clock" /></div>
+                      <div className="cu-dot"><i className="bi bi-clock" /></div>
                       <div>
                         <p className="cu-label">Office Timing</p>
                         <p className="cu-value">{OFFICE.timing}</p>
@@ -60,7 +60,7 @@ export default function ContactUs() {
                     </div>
 
                     <div className="cu-row">
-                      <div className="cu-dot"><i className="fas fa-phone-alt" /></div>
+                      <div className="cu-dot"><i className="bi bi-telephone-fill" /></div>
                       <div>
                         <p className="cu-label">Phone Number</p>
                         <a className="cu-value cu-link" href={`tel:+91${OFFICE.phone}`}>{OFFICE.phone}</a>
@@ -68,7 +68,7 @@ export default function ContactUs() {
                     </div>
 
                     <div className="cu-row">
-                      <div className="cu-dot"><i className="fas fa-envelope" /></div>
+                      <div className="cu-dot"><i className="bi bi-envelope-fill" /></div>
                       <div>
                         <p className="cu-label">Email Address</p>
                         <a className="cu-value cu-link" href={`mailto:${OFFICE.email}`}>{OFFICE.email}</a>

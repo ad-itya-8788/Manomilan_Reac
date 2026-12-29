@@ -194,7 +194,11 @@ export default function ProfileVerify({ params }) {
     try {
       await saveVerification(id, form);
       setSavedSnapshot(JSON.stringify(form));
-      setSavedAsUnverified(DOCUMENTS.some(({ key }) => documentReferences[key] && form[key].status !== "verified"));
+      setSavedAsUnverified(
+        ["identificationProof", "birthDateProof"].some(
+          (key) => !documentReferences[key] || form[key].status !== "verified",
+        ),
+      );
       showToast("success", "Verification saved successfully.");
     } catch (err) {
       showToast("error", err.message);

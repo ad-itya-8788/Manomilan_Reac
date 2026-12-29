@@ -236,7 +236,8 @@
   border-radius: 10px;
 }
 
-.match-details-page .cnd-profile-thumbnails img {
+.match-details-page .cnd-profile-thumbnails img,
+.match-details-page .cnd-profile-thumbnails video {
   display: block;
   width: 100%;
   height: 100%;

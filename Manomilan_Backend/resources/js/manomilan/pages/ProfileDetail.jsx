@@ -213,6 +213,18 @@ async function getBiodataPreview(profileId) {
    1. HELPERS
    ===================================================================== */
 const NA = "N/A";
+const isVideoUrl = (url) => /\.(mp4|mov|webm|m4v|3gp|3g2|avi|mkv|mpeg|mpg|ogv)(?:$|[?#])/i.test(String(url || ""));
+const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp", "image/avif", "image/heic", "image/heif"]);
+const VIDEO_TYPES = new Set(["video/mp4", "video/quicktime", "video/webm", "video/x-m4v", "video/3gpp", "video/3gpp2", "video/x-msvideo", "video/x-matroska", "video/mpeg", "video/ogg"]);
+const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i;
+const VIDEO_EXTENSIONS = /\.(mp4|mov|webm|m4v|3gp|3g2|avi|mkv|mpeg|mpg|ogv)$/i;
+const mediaKind = (file) => {
+  if (IMAGE_TYPES.has(file.type)) return "image";
+  if (VIDEO_TYPES.has(file.type)) return "video";
+  if (!file.type && IMAGE_EXTENSIONS.test(file.name)) return "image";
+  if (!file.type && VIDEO_EXTENSIONS.test(file.name)) return "video";
+  return null;
+};
 
 // read "a.b.c" paths safely
 const pick = (obj, path) => String(path).split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -945,12 +957,12 @@ function Documents({ docs, onOpen, openingId, onDelete, deletingId, canDelete })
 function PhotoEditor({ photos, removedPhotoUrls, onRemovePhoto, pendingPhotos, onAddPhotos, onRemovePending }) {
   return (
     <section className="pd-card pd-photo-editor">
-      <h3 className="pd-card-head"><span className="pd-card-ic"><FaImages /></span>Manage Candidate Photos</h3>
+      <h3 className="pd-card-head"><span className="pd-card-ic"><FaImages /></span>Manage Candidate Media</h3>
       <div className="pd-card-body">
         <p className="pd-edit-hint">Add new photos or mark existing photos for deletion. Changes are applied when you save the profile.</p>
         <label className="pd-btn pd-btn-sm pd-btn-teal pd-file-label pd-photo-upload">
-          <FaUpload /> Add Photos
-          <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={onAddPhotos} />
+          <FaUpload /> Add Photos or Videos
+          <input type="file" accept="image/*,video/*" multiple onChange={onAddPhotos} />
         </label>
         {photos.length || pendingPhotos.length ? (
           <div className="pd-photo-edit-list">
@@ -958,7 +970,9 @@ function PhotoEditor({ photos, removedPhotoUrls, onRemovePhoto, pendingPhotos, o
               const marked = removedPhotoUrls.includes(photo.url);
               return (
                 <div className={`pd-photo-edit-item${marked ? " is-removed" : ""}`} key={photo.id}>
-                  <img src={photo.url} alt="" />
+                  {isVideoUrl(photo.url)
+                    ? <video src={photo.url} muted preload="metadata" />
+                    : <img src={photo.url} alt="" />}
                   <span title={photo.label}>{photo.label}</span>
                   <button type="button" className="pd-btn pd-btn-sm pd-btn-outline"
                     onClick={() => onRemovePhoto(photo.url)} aria-pressed={marked}>
@@ -969,7 +983,9 @@ function PhotoEditor({ photos, removedPhotoUrls, onRemovePhoto, pendingPhotos, o
             })}
             {pendingPhotos.map((photo, index) => (
               <div className="pd-photo-edit-item" key={`${photo.file.name}-${photo.file.lastModified}-${index}`}>
-                <img src={photo.preview} alt="" />
+                {mediaKind(photo.file) === "video"
+                  ? <video src={photo.preview} muted preload="metadata" />
+                  : <img src={photo.preview} alt="" />}
                 <span title={photo.file.name}>{photo.file.name}</span>
                 <button type="button" className="pd-btn pd-btn-sm pd-btn-outline"
                   onClick={() => onRemovePending(index)} aria-label={`Remove ${photo.file.name}`}>
@@ -1042,10 +1058,14 @@ function Gallery({ photos }) {
   }, [isOpen, step, closeViewer]);
 
   useEffect(() => {
-    if (!isOpen || !playing || photos.length < 2) return undefined;
-    const timer = window.setInterval(() => step(1), 3000);
+    if (!isOpen || !playing || photos.length < 2 || isVideoUrl(activePhoto?.url)) return undefined;
+    const timer = window.setInterval(() => {
+      const nextIndex = ((safeIndex ?? 0) + 1) % photos.length;
+      setViewerIndex(nextIndex);
+      if (isVideoUrl(photos[nextIndex]?.url)) setPlaying(false);
+    }, 3000);
     return () => window.clearInterval(timer);
-  }, [isOpen, playing, photos.length, step]);
+  }, [activePhoto, isOpen, playing, photos, safeIndex]);
 
   useEffect(() => {
     const onFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -1082,14 +1102,14 @@ function Gallery({ photos }) {
   return (
     <section className="pd-gallery-card">
       <div className="pd-gallery-head">
-        <h3><span className="pd-card-ic"><FaImages /></span>Photo Gallery</h3>
-        <span className="pd-gallery-count">{photos.length} {photos.length === 1 ? "photo" : "photos"}</span>
+        <h3><span className="pd-card-ic"><FaImages /></span>Photo &amp; Video Gallery</h3>
+        <span className="pd-gallery-count">{photos.length} {photos.length === 1 ? "item" : "items"}</span>
       </div>
 
       {photos.length === 0 ? (
         <div className="pd-gallery-empty">
           <FaImages />
-          <p>No candidate photos are available yet.</p>
+          <p>No candidate photos or videos are available yet.</p>
         </div>
       ) : (
         <div className="pd-gallery-grid">
@@ -1104,7 +1124,9 @@ function Gallery({ photos }) {
               {broken[photo.id] ? (
                 <span className="pd-gallery-broken"><FaImages /><small>{photo.label}</small></span>
               ) : (
-                <img src={photo.url} alt={photo.label} loading="lazy" onError={() => markBroken(photo.id)} />
+                isVideoUrl(photo.url)
+                  ? <video src={photo.url} muted preload="metadata" onError={() => markBroken(photo.id)} />
+                  : <img src={photo.url} alt={photo.label} loading="lazy" onError={() => markBroken(photo.id)} />
               )}
               <span className="pd-gallery-label">{photo.label}</span>
             </button>
@@ -1118,7 +1140,7 @@ function Gallery({ photos }) {
           ref={viewerRef}
           role="dialog"
           aria-modal="true"
-          aria-label="Photo viewer"
+          aria-label="Photo and video viewer"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
@@ -1146,15 +1168,29 @@ function Gallery({ photos }) {
 
           <div className="pd-viewer-stage">
             {broken[activePhoto.id] ? (
-              <div className="pd-viewer-broken"><FaImages /><p>Image unavailable</p></div>
+              <div className="pd-viewer-broken"><FaImages /><p>Media unavailable</p></div>
             ) : (
-              <img
-                key={activePhoto.id}
-                className="pd-viewer-img"
-                src={activePhoto.url}
-                alt={activePhoto.label}
-                onError={() => markBroken(activePhoto.id)}
-              />
+              isVideoUrl(activePhoto.url)
+                ? (
+                  <video
+                    key={activePhoto.id}
+                    className="pd-viewer-img"
+                    src={activePhoto.url}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onError={() => markBroken(activePhoto.id)}
+                  />
+                )
+                : (
+                  <img
+                    key={activePhoto.id}
+                    className="pd-viewer-img"
+                    src={activePhoto.url}
+                    alt={activePhoto.label}
+                    onError={() => markBroken(activePhoto.id)}
+                  />
+                )
             )}
             <p className="pd-viewer-caption">{activePhoto.label}</p>
           </div>
@@ -1461,10 +1497,10 @@ export default function ProfileDetail({ params, startInEdit = false }) {
     const valid = [];
     const errors = [];
     selected.forEach((file) => {
-      if (!/^image\/(?:jpeg|png|webp)$/i.test(file.type)
-        || !/\.(?:jpe?g|png|webp)$/i.test(file.name)
-        || file.size > 5 * 1024 * 1024) {
-        errors.push(`${file.name}: choose a JPG, PNG, or WebP image up to 5 MB.`);
+      const kind = mediaKind(file);
+      const maxBytes = kind === "video" ? 30 * 1024 * 1024 : 5 * 1024 * 1024;
+      if (!kind || file.size > maxBytes) {
+        errors.push(`${file.name}: choose a supported photo up to 5 MB or video up to 30 MB.`);
       } else {
         valid.push({ file, preview: URL.createObjectURL(file) });
       }

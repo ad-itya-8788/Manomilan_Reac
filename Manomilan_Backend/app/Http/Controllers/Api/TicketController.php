@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Application;
 use App\Http\Controllers\Controller;
 use App\Module;
@@ -13,8 +15,6 @@ use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Str;
 use Throwable;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -345,9 +345,7 @@ class TicketController extends Controller
             ], 201);
         } catch (Throwable $e) {
             foreach ($savedFiles as $path) {
-                if (is_file($path)) {
-                    File::delete($path);
-                }
+                UploadStorage::deleteUnusedAttachment($path);
             }
 
             if ($e instanceof \Illuminate\Validation\ValidationException) {
@@ -509,9 +507,7 @@ class TicketController extends Controller
             ], 201);
         } catch (Throwable $e) {
             foreach ($savedFiles as $path) {
-                if (is_file($path)) {
-                    File::delete($path);
-                }
+                UploadStorage::deleteUnusedAttachment($path);
             }
 
             if ($e instanceof ValidationException) {
@@ -634,7 +630,7 @@ class TicketController extends Controller
                 return $comment->load('user:id,name');
             });
 
-            $this->deleteCommentAttachment($oldAttachment);
+            DB::afterCommit(fn () => UploadStorage::deleteUnusedAttachment($oldAttachment));
 
             return response()->json([
                 'success' => true,
@@ -643,9 +639,7 @@ class TicketController extends Controller
             ]);
         } catch (Throwable $e) {
             foreach ($savedFiles as $path) {
-                if (is_file($path)) {
-                    File::delete($path);
-                }
+                UploadStorage::deleteUnusedAttachment($path);
             }
 
             if ($e instanceof ValidationException) {
@@ -681,7 +675,7 @@ class TicketController extends Controller
 
         $attachment = $comment->attachment;
         $comment->delete();
-        $this->deleteCommentAttachment($attachment);
+        DB::afterCommit(fn () => UploadStorage::deleteUnusedAttachment($attachment));
 
         return response()->json(['success' => true, 'message' => 'Comment deleted successfully.']);
         } catch (\Throwable $e) {
@@ -881,12 +875,7 @@ class TicketController extends Controller
             });
 
             foreach (array_unique($oldAttachments) as $attachment) {
-                if (str_starts_with($attachment, 'uploads/tickets/')) {
-                    $path = public_path($attachment);
-                    if (is_file($path) && ! File::delete($path)) {
-                        report(new \RuntimeException('Unable to remove a replaced ticket attachment.'));
-                    }
-                }
+                DB::afterCommit(fn () => UploadStorage::deleteUnusedAttachment($attachment));
             }
 
             $updatedTicket = Ticket::withoutEvents(fn () => Ticket::with([
@@ -916,9 +905,7 @@ class TicketController extends Controller
             ]);
         } catch (Throwable $e) {
             foreach ($savedFiles as $path) {
-                if (is_file($path)) {
-                    File::delete($path);
-                }
+                UploadStorage::deleteUnusedAttachment($path);
             }
 
             if ($e instanceof ValidationException) {
@@ -1064,30 +1051,6 @@ class TicketController extends Controller
         return $comment->attachment ? asset($comment->attachment) : null;
     }
 
-    private function deleteCommentAttachment(?string $attachment): void
-    {
-        if (! $attachment || ! str_starts_with($attachment, 'uploads/tickets/')) {
-            return;
-        }
-
-        $fileName = substr($attachment, strlen('uploads/tickets/'));
-        if ($fileName === '' || basename($fileName) !== $fileName) {
-            return;
-        }
-        if (
-            TicketComment::query()->where('attachment', $attachment)->exists()
-            || Ticket::query()->where('attachment', $attachment)->exists()
-            || TicketItem::query()->where('attachment', $attachment)->exists()
-        ) {
-            return;
-        }
-
-        $path = public_path($attachment);
-        if (is_file($path) && ! File::delete($path)) {
-            report(new \RuntimeException('Unable to remove a ticket comment attachment.'));
-        }
-    }
-
     private function generateTicketNo(): string
     {
         $prefix = 'TKT-'.now()->format('Y').'-';
@@ -1109,20 +1072,8 @@ class TicketController extends Controller
 
     private function storeAttachment(UploadedFile $file, array &$savedFiles): string
     {
-        $directory = public_path('uploads/tickets');
-        File::ensureDirectoryExists($directory);
-
-        $originalName = basename(str_replace('\\', '/', $file->getClientOriginalName()));
-        $originalName = $originalName !== '' ? $originalName : 'attachment';
-        $fileName = time().'_'.$originalName;
-        if (is_file($directory.DIRECTORY_SEPARATOR.$fileName)) {
-            $extension = pathinfo($originalName, PATHINFO_EXTENSION);
-            $baseName = pathinfo($originalName, PATHINFO_FILENAME);
-            $fileName = time().'_'.Str::slug($baseName).'-'.Str::random(8).($extension ? '.'.$extension : '');
-        }
-
-        $file->move($directory, $fileName);
-        $savedFiles[] = $directory.DIRECTORY_SEPARATOR.$fileName;
+        $fileName = UploadStorage::legacy($file, 'tickets');
+        $savedFiles[] = 'uploads/tickets/'.$fileName;
 
         return 'uploads/tickets/'.$fileName;
     }

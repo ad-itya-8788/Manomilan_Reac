@@ -1,3 +1,4 @@
+import ProfileLike from "../components/ProfileLike";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle, ArrowRight, BadgeCheck, Bell, BriefcaseBusiness, CheckCircle2, ChevronLeft, ChevronRight, Eye, Grid2X2, Heart, MapPin, RefreshCw, Send, Settings2, Shuffle, Sparkles, UserRound, UserRoundPlus, Users, X,
@@ -121,6 +122,7 @@ function NewCandidateCard({ match, interestBusy, onOpen, onInterest }) {
           <Link className="mm-new-candidate-view" to={`/candidate/matches/${match.id}`}>
             <Eye size={14} /> View Profile
           </Link>
+          <ProfileLike profile={match} />
           <button
             type="button"
             className="mm-new-candidate-interest"
@@ -195,6 +197,7 @@ function HomeProfileCard({ match, featured = false, onOpen, onInterest, interest
         </div>
         {featured && match.about ? <p className="mm-profile-about">{match.about}</p> : null}
         <div className="mm-profile-actions">
+          <ProfileLike profile={match} />
           <button
             type="button"
             className={`mm-interest-button ${interestDone ? "is-done" : ""}`}
@@ -363,10 +366,7 @@ export default function Dashboard() {
 
   const profile = data?.profile || (!loading ? cached?.profile : null);
   const stats = data?.stats || {};
-  const backendCompletion = Number(stats.profile_completion ?? profile?.profile_completion ?? 0);
-  const completion = Array.isArray(data?.completion?.missing) && data.completion.missing.length === 0
-    ? 100
-    : backendCompletion;
+  const completion = Number(data?.completion?.percentage ?? stats.profile_completion ?? profile?.profile_completion ?? 0);
   const displayName = text(profile?.full_name, "Your profile");
 
   useEffect(() => {

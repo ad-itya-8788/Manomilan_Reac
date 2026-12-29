@@ -923,6 +923,8 @@ class DatabaseMasterService
             }
 
             $userIds = $this->candidateUserIds($profileId);
+            $files = UploadStorage::candidateFiles($profileId);
+            DB::afterCommit(fn () => UploadStorage::removeUnused($files));
             $deleted = [];
 
             foreach ($this->profileRelations() as $table => $relation) {

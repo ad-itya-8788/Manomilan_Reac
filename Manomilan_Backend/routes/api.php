@@ -14,7 +14,7 @@ use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PreferenceController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\ReceiptController;
-use App\Http\Controllers\Api\SystemManagementController;
+use App\Http\Controllers\Api\SystemAccessController as SystemManagementController;
 use App\Http\Controllers\Api\SuperAdmin\DatabaseMasterController;
 use App\Http\Controllers\Api\TicketController;
 use App\Http\Controllers\Api\WebsiteManagementController;
@@ -100,12 +100,13 @@ Route::prefix('admin/success-stories')->group(function () {
 
 });
     Route::get('/user', function (Request $request) {
-        return response()->json(['user' => $request->user()->load('profile')]);
+        return response()->json(['user' => $request->user()->portal()==='candidate'?$request->user():$request->user()->load('profile')]);
     });
     Route::post('/logout', [LoginController::class, 'logout']);
     Route::put('/change-password', [ChangePasswordController::class, 'changePassword']);
 
     Route::get('/system/my-permissions', [SystemManagementController::class, 'myPermissions']);
+    Route::get('/system/access-version', [SystemManagementController::class, 'accessVersion']);
 
     Route::prefix('website-management')->group(function () {
         Route::get('/overview', [WebsiteManagementController::class, 'overview']);
@@ -118,6 +119,16 @@ Route::prefix('admin/success-stories')->group(function () {
     });
     Route::prefix('system')->middleware('module.permission:system_configuration,manage')->group(function () {
         Route::get('/', [SystemManagementController::class, 'index']);
+        Route::post('/modules/sync', [SystemManagementController::class, 'syncModules']);
+        Route::post('/users/bulk', [SystemManagementController::class, 'bulkUsers']);
+        Route::match(['get', 'put'], '/security', [SystemManagementController::class, 'security']);
+        Route::post('/roles/{role}/duplicate', [SystemManagementController::class, 'duplicateRole'])->whereNumber('role');
+        Route::get('/users/{user}/access', [SystemManagementController::class, 'userAccess'])->whereNumber('user');
+        Route::post('/users/{user}/access/preview', [SystemManagementController::class, 'userAccess'])->whereNumber('user');
+        Route::put('/users/{user}/access', [SystemManagementController::class, 'updateUserAccess'])->whereNumber('user');
+        Route::patch('/users/{user}', [SystemManagementController::class, 'updateUser'])->whereNumber('user');
+        Route::post('/users/{user}/revoke-sessions', [SystemManagementController::class, 'revokeSessions'])->whereNumber('user');
+        Route::post('/users/{user}/reset-password', [SystemManagementController::class, 'resetPassword'])->whereNumber('user');
         Route::get('/roles/{role}/permissions', [SystemManagementController::class, 'showRolePermissions'])->whereNumber('role');
         Route::put('/roles/{role}/permissions', [SystemManagementController::class, 'updateRolePermissions'])->whereNumber('role');
         Route::get('/roles/{role}', [SystemManagementController::class, 'showRole'])->whereNumber('role');
@@ -130,11 +141,11 @@ Route::prefix('admin/success-stories')->group(function () {
         Route::put('/modules/{module}', [SystemManagementController::class, 'updateModule'])->whereNumber('module');
         Route::patch('/modules/{module}', [SystemManagementController::class, 'updateModule'])->whereNumber('module');
         Route::delete('/modules/{module}', [SystemManagementController::class, 'deleteModule'])->whereNumber('module');
+        Route::post('/users', [SystemManagementController::class, 'storeUser'])->middleware('throttle:10,1,system-create:');
         Route::get('/users', [SystemManagementController::class, 'users']);
         Route::get('/users/{user}', [SystemManagementController::class, 'users'])->whereNumber('user');
         Route::patch('/users/{user}/role', [SystemManagementController::class, 'assignUserRole'])->whereNumber('user');
         Route::put('/users/{user}/role', [SystemManagementController::class, 'assignUserRole'])->whereNumber('user');
-        Route::get('/audit-logs/export', [SystemManagementController::class, 'exportAuditLogs']);
         Route::get('/audit-logs', [SystemManagementController::class, 'auditLogs']);
     });
 
@@ -231,7 +242,7 @@ Route::prefix('admin/success-stories')->group(function () {
     Route::post('/profiles/{profileId}/payment-screenshot', [PaymentController::class, 'uploadForProfile'])->whereNumber('profileId');
     Route::get('/profiles/{profileId}/receipt', [ReceiptController::class, 'show'])->whereNumber('profileId');
 
-    Route::prefix('candidate')->group(function () {
+    Route::prefix('candidate')->middleware(\App\Http\Middleware\MobileAccess::class)->group(function () {
         Route::get('/melava-registrations', [CandidateMelavaController::class, 'registrations']);
         Route::get('/profile/status', [CandidateProfileController::class, 'status']);
         Route::get('/profile', [CandidateProfileController::class, 'show']);
@@ -253,7 +264,10 @@ Route::prefix('admin/success-stories')->group(function () {
 
         Route::get('/dashboard', [CandidateDashboardController::class, 'index']);
         Route::get('/matches', [CandidateMatchController::class, 'index']);
+        Route::get('/matches/likes', [CandidateMatchController::class, 'likedIds']);
         Route::get('/matches/{id}', [CandidateMatchController::class, 'show'])->whereNumber('id');
+        Route::post('/matches/{id}/like', [CandidateMatchController::class, 'like'])->whereNumber('id')->middleware('throttle:20,1,likes:');
+        Route::delete('/matches/{id}/like', [CandidateMatchController::class, 'unlike'])->whereNumber('id')->middleware('throttle:20,1,likes:');
 
         Route::get('/interests/sent', [CandidateInterestController::class, 'sent']);
         Route::get('/interests/received', [CandidateInterestController::class, 'received']);
@@ -297,3 +311,6 @@ Route::middleware(['auth.api-token', 'superadmin'])
             ->where('table', '[A-Za-z0-9_]+');
         Route::get('/audit-logs', [DatabaseMasterController::class, 'audit']);
     });
+
+Route::get('uploads/preview', [\App\Services\UploadStorage::class, 'download'])
+    ->middleware('signed:relative')->name('uploads.preview');

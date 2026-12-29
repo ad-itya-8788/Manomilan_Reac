@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\UploadStorage;
+
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use App\WorkshopRegistration;
@@ -61,8 +63,7 @@ class WorkshopRegistrationController extends Controller
         $paymentImage = null;
         if ($request->hasFile('payment_screenshot')) {
             $file = $request->file('payment_screenshot');
-            $fileName = time().'_'.$file->getClientOriginalName();
-            $file->move(public_path('uploads/workshop_payments'), $fileName);
+            $fileName = UploadStorage::legacy($file, 'workshop_payments');
             $paymentImage = $fileName;
         }
 

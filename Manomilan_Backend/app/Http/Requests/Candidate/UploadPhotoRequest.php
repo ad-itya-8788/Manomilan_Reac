@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Candidate;
 
+use App\Support\ProfileMediaRules;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UploadPhotoRequest extends FormRequest
@@ -14,7 +15,7 @@ class UploadPhotoRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'photo' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'photo' => ProfileMediaRules::imageRules(),
         ];
     }
 }

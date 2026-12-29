@@ -58,6 +58,8 @@ class ApiToken
             }
         }
 
+        if (! array_key_exists('token_id', $payload) && SchemaState::hasColumn('users', 'tokens_revoked_at')
+            && DB::table('users')->where('id', $payload['user_id'])->whereNotNull('tokens_revoked_at')->exists()) return null;
         return (int) $payload['user_id'];
     }
 

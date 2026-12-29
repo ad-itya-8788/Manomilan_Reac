@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import SiteLink from "./SiteLink.jsx";
+import { homeImage } from "./homeImage.js";
 
 const PLACEHOLDER = "https://placehold.co/200x180/DC143C/FFFFFF?text=Aaryan's+Manomilan";
 
@@ -72,7 +73,7 @@ export default function Header() {
         <div className="mmh-bar">
           <div className="site-container mmh-bar-inner">
             <img
-              src="/website/output-onlinepngtools.png"
+              src={homeImage("/website/output-onlinepngtools.png")}
               onError={logoFallback}
               alt=""
               aria-hidden="true"
@@ -86,7 +87,7 @@ export default function Header() {
             </p>
 
             <img
-              src="/website/output-onlinepngtools.png"
+              src={homeImage("/website/output-onlinepngtools.png")}
               onError={logoFallback}
               alt=""
               aria-hidden="true"

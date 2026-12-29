@@ -14,13 +14,27 @@ class CandidateNotification extends Model
         'title',
         'message',
         'data',
-        'read_at',
+        'read_at', 'event_key', 'delivery', 'dismissed_at',
     ];
 
     protected $casts = [
         'data' => 'array',
         'read_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('visible', function ($query) {
+            if (\App\Support\SchemaState::hasColumn('candidate_notifications','dismissed_at')) $query->whereNull('dismissed_at');
+        });
+        static::creating(function ($notice) {
+            if (!\App\Support\SchemaState::hasColumn('candidate_notifications','event_key')) return;
+            if (isset(\App\Support\MemberAlerts::TYPES[$notice->type])) {
+                $notice->delivery = 'pending';
+                if (isset($notice->data['interest_id'])) $notice->event_key = $notice->type.':'.$notice->data['interest_id'];
+            }
+        });
+    }
 
     public function user()
     {

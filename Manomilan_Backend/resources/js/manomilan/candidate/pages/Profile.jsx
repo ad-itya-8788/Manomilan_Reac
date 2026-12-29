@@ -30,6 +30,25 @@ const TABS = [
   ["documents", "Documents", FileText],
 ];
 
+const IMAGE_TYPES = new Set([
+  "image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp",
+  "image/avif", "image/heic", "image/heif",
+]);
+const VIDEO_TYPES = new Set([
+  "video/mp4", "video/quicktime", "video/webm", "video/x-m4v", "video/3gpp",
+  "video/3gpp2", "video/x-msvideo", "video/x-matroska", "video/mpeg", "video/ogg",
+]);
+const IMAGE_EXTENSIONS = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i;
+const VIDEO_EXTENSIONS = /\.(mp4|mov|webm|m4v|3gp|3g2|avi|mkv|mpeg|mpg|ogv)$/i;
+const mediaKind = (file) => {
+  if (IMAGE_TYPES.has(file.type)) return "image";
+  if (VIDEO_TYPES.has(file.type)) return "video";
+  if (!file.type && IMAGE_EXTENSIONS.test(file.name)) return "image";
+  if (!file.type && VIDEO_EXTENSIONS.test(file.name)) return "video";
+  return null;
+};
+const isVideoUrl = (url) => VIDEO_EXTENSIONS.test(String(url || "").split(/[?#]/, 1)[0]);
+
 const EDIT_SECTIONS = [
   {
     key: "basic",
@@ -790,7 +809,11 @@ export default function CandidateProfile() {
     setPreferenceErrors({});
     try {
       const result = await savePreferences(preferenceForm);
-      setProfile((current) => current ? { ...current, preference: result?.preference, has_preferences: true } : current);
+      setProfile((current) => current ? {
+        ...current, preference: result?.preference, has_preferences: true,
+        profile_completion: result?.profile_completion ?? current.profile_completion,
+        completion_sections: result?.completion_sections ?? current.completion_sections,
+      } : current);
       setPreferenceForm(buildPreferenceForm(result?.preference));
       setPreferenceDraftPending(false);
       clearCandidateDraft(preferenceDraftStorageKey);
@@ -808,8 +831,8 @@ export default function CandidateProfile() {
     event.target.value = "";
     if (!file) return;
     setPhotoError("");
-    if (!file.type.startsWith("image/")) {
-      setPhotoError("Choose a JPG, PNG or WebP image.");
+    if (mediaKind(file) !== "image") {
+      setPhotoError("Choose a supported photo format: JPG, PNG, WebP, GIF, BMP, AVIF or HEIC.");
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -846,8 +869,8 @@ export default function CandidateProfile() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      setBodyPhotoErrors((current) => ({ ...current, [field]: "Choose a JPG, PNG or WebP image." }));
+    if (mediaKind(file) !== "image") {
+      setBodyPhotoErrors((current) => ({ ...current, [field]: "Choose a supported photo format: JPG, PNG, WebP, GIF, BMP, AVIF or HEIC." }));
       return;
     }
     if (file.size > 5 * 1024 * 1024) {
@@ -914,15 +937,19 @@ export default function CandidateProfile() {
     if (!files.length) return;
     const existingCount = profile?.additional_photo_urls?.length || 0;
     if (files.length + existingCount > 4) {
-      setAdditionalPhotoError(`You can keep up to four additional photos. ${4 - existingCount} slot(s) available.`);
+      setAdditionalPhotoError(`You can keep up to four additional media items. ${4 - existingCount} slot(s) available.`);
       return;
     }
-    if (files.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type))) {
-      setAdditionalPhotoError("Choose JPG, PNG or WebP photos only.");
+    if (files.some((file) => !mediaKind(file))) {
+      setAdditionalPhotoError("Choose supported photo or video formats.");
       return;
     }
-    if (files.some((file) => file.size > 5 * 1024 * 1024)) {
-      setAdditionalPhotoError("Each photo must be 5 MB or smaller.");
+    if (files.some((file) => (
+      mediaKind(file) === "image" && file.size > 5 * 1024 * 1024
+    ) || (
+      mediaKind(file) === "video" && file.size > 30 * 1024 * 1024
+    ))) {
+      setAdditionalPhotoError("Each photo must be 5 MB or smaller and each video must be 30 MB or smaller.");
       return;
     }
     setAdditionalPhotoFiles(files);
@@ -937,9 +964,9 @@ export default function CandidateProfile() {
       const result = await uploadCandidateAdditionalPhotos(additionalPhotoFiles);
       applyProfileResponse(result?.profile);
       setAdditionalPhotoFiles([]);
-      push("Additional photos uploaded.");
+      push("Additional media uploaded.");
     } catch (uploadError) {
-      setAdditionalPhotoError(uploadError.message || "Could not upload additional photos.");
+      setAdditionalPhotoError(uploadError.message || "Could not upload additional media.");
     } finally {
       setAdditionalPhotoBusy(false);
     }
@@ -953,9 +980,9 @@ export default function CandidateProfile() {
       const result = await removeCandidateAdditionalPhoto(removeAdditionalPhotoIndex);
       applyProfileResponse(result?.profile);
       setRemoveAdditionalPhotoIndex(null);
-      push("Additional photo removed.");
+      push("Additional media removed.");
     } catch (removeError) {
-      setAdditionalPhotoError(removeError.message || "Could not remove the additional photo.");
+      setAdditionalPhotoError(removeError.message || "Could not remove the additional media.");
     } finally {
       setAdditionalPhotoRemoving(false);
     }
@@ -1209,7 +1236,7 @@ export default function CandidateProfile() {
                   <span className="cnd-photo-overlay"><Loader2 size={22} className="cnd-spin" /></span>
                 ) : null}
               </div>
-              <input ref={photoInput} type="file" accept="image/jpeg,image/png,image/webp" className="cnd-file-hidden" onChange={handlePhoto} />
+              <input ref={photoInput} type="file" accept="image/*" className="cnd-file-hidden" onChange={handlePhoto} />
               <div className="cnd-photo-actions">
                 <button type="button" className="cnd-btn cnd-btn-light cnd-btn-sm" onClick={() => photoInput.current?.click()} disabled={photoBusy}>
                   <Camera size={15} /> {profile.photo_url ? "Change photo" : "Add photo *"}
@@ -1275,7 +1302,7 @@ export default function CandidateProfile() {
 
           {activeTab === "overview" ? (
             <div className="cnd-profile-overview">
-              <SectionCard title="Photo requirements" subtitle="All three photos are required. Upload clear JPG, PNG or WebP photos (maximum 5 MB each)." icon={Camera}>
+              <SectionCard title="Photo requirements" subtitle="All three photos are required. Upload JPG, PNG, WebP, GIF, BMP, AVIF, HEIC or HEIF photos (maximum 5 MB each)." icon={Camera}>
                 <div className="cnd-body-photo-grid">
                   {[
                     ["full_body_photo", "Full Body Photo *", profile.full_body_photo_url],
@@ -1295,7 +1322,7 @@ export default function CandidateProfile() {
                           <input
                             className="cnd-file-hidden"
                             type="file"
-                            accept="image/jpeg,image/png,image/webp"
+                            accept="image/*"
                             disabled={bodyPhotoLoading[field]}
                             onChange={(event) => handleBodyPhoto(field, event)}
                           />
@@ -1391,7 +1418,7 @@ export default function CandidateProfile() {
                                 <input
                                   className="cnd-file-hidden"
                                   type="file"
-                                  accept="image/jpeg,image/png,image/webp"
+                                  accept="image/*"
                                   disabled={bodyPhotoLoading[field]}
                                   onChange={(event) => handleBodyPhoto(field, event)}
                                 />
@@ -1516,14 +1543,18 @@ export default function CandidateProfile() {
                 </div>
                 <InlineNote>Accepted formats: PDF, JPG, JPEG and PNG. Maximum size 5 MB per document.</InlineNote>
               </SectionCard>
-              <SectionCard title="Additional photos" subtitle="Add up to four more photos to your profile" icon={Camera}>
+              <SectionCard title="Additional media" subtitle="Add up to four photos or videos to your profile" icon={Camera}>
                 {additionalPhotoError ? <InlineNote tone="error">{additionalPhotoError}</InlineNote> : null}
                 {profile.additional_photo_urls?.length ? (
                   <div className="cnd-body-photo-grid">
                     {profile.additional_photo_urls.map((url, index) => (
                       <div className="cnd-body-photo-card" key={`${url}-${index}`}>
-                        <div className="cnd-body-photo-preview"><img src={url} alt={`Additional profile photo ${index + 1}`} /></div>
-                        <strong>Additional photo {index + 1}</strong>
+                        <div className="cnd-body-photo-preview">
+                          {isVideoUrl(url)
+                            ? <video src={url} controls preload="metadata" aria-label={`Additional profile video ${index + 1}`} />
+                            : <img src={url} alt={`Additional profile photo ${index + 1}`} />}
+                        </div>
+                        <strong>Additional media {index + 1}</strong>
                         <span>Uploaded</span>
                         <button
                           type="button"
@@ -1531,28 +1562,28 @@ export default function CandidateProfile() {
                           onClick={() => setRemoveAdditionalPhotoIndex(index)}
                           disabled={additionalPhotoRemoving}
                         >
-                          <Trash2 size={15} /> Remove photo
+                          <Trash2 size={15} /> Remove media
                         </button>
                       </div>
                     ))}
                   </div>
-                ) : <InlineNote>No additional photos uploaded yet.</InlineNote>}
+                ) : <InlineNote>No additional media uploaded yet.</InlineNote>}
                 <div className="cnd-doc-footer">
                   <label className="cnd-btn cnd-btn-ghost cnd-upload-label">
-                    <Upload size={15} /> Choose photos
+                    <Upload size={15} /> Choose media
                     <input
                       type="file"
-                      accept="image/jpeg,image/png,image/webp"
+                      accept="image/*,video/*"
                       multiple
                       onChange={chooseAdditionalPhotos}
                     />
                   </label>
-                  <span>{additionalPhotoFiles.length ? `${additionalPhotoFiles.length} photo(s) selected` : `${profile.additional_photo_urls?.length || 0} of 4 photos uploaded`}</span>
+                  <span>{additionalPhotoFiles.length ? `${additionalPhotoFiles.length} media file(s) selected` : `${profile.additional_photo_urls?.length || 0} of 4 media files uploaded`}</span>
                   <button type="button" className="cnd-btn cnd-btn-primary" onClick={uploadAdditionalPhotos} disabled={additionalPhotoBusy || !additionalPhotoFiles.length}>
-                    {additionalPhotoBusy ? <Loader2 size={16} className="cnd-spin" /> : <Upload size={16} />} Upload photos
+                    {additionalPhotoBusy ? <Loader2 size={16} className="cnd-spin" /> : <Upload size={16} />} Upload media
                   </button>
                 </div>
-                <InlineNote>Accepted formats: JPG, PNG and WebP. Maximum size 5 MB per photo.</InlineNote>
+                <InlineNote>Photos: JPG, PNG, WebP, GIF, BMP, AVIF, HEIC or HEIF up to 5 MB each. Videos: MP4, MOV, WebM, M4V, 3GP, AVI, MKV, MPEG or OGV up to 30 MB each.</InlineNote>
               </SectionCard>
               <div className="cnd-preference-note">
                 <Heart size={20} />

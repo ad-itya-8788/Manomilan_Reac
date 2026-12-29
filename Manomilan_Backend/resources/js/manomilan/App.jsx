@@ -12,6 +12,7 @@ import { invalidateCandidateProfileCache } from "./candidate/api.js";
 import { ProfileCompletionContext } from "./candidate/profile-completion-context.jsx";
 import { getPublicWebsiteSettings } from "./website/api.js";
 import WebsiteUpcomingEvents from "./website/WebsiteUpcomingEvents.jsx";
+import Home from "./pages/Home.jsx";
 
 const pageImports = new WeakMap();
 function lazyPage(load) {
@@ -31,7 +32,6 @@ function RouteLoadingFallback() {
   );
 }
 
-const Home = lazyPage(() => import("./pages/Home.jsx"));
 const About = lazyPage(() => import("./pages/About.jsx"));
 const HowItWorks = lazyPage(() => import("./pages/HowItWorks.jsx"));
 const SuccessStories = lazyPage(() => import("./pages/SuccessStories.jsx"));
@@ -70,6 +70,8 @@ const IdPrinter = (props) => (
 const WorkshopEvents = lazyPage(() => import("./admin/pages/workshopEvents/WorkshopEvents.jsx"));
 const Reports = lazyPage(() => import("./admin/pages/Reports.jsx"));
 const ResetPasswords = lazyPage(() => import("./admin/pages/ResetPasswords.jsx"));
+import {managementPages,managementUrl,managementRoot} from "./admin/applicationRoutes";
+const ApplicationManagement = lazyPage(() => import("./admin/pages/ApplicationManagement.jsx"));
 const SystemManagement = lazyPage(() => import("./admin/pages/SystemManagement.jsx"));
 const DatabaseMaster = lazyPage(() => import("./admin/pages/DatabaseMaster/DatabaseMaster.jsx"));
 const Tickets = lazyPage(() => import("./admin/pages/Tickets/Tickets.jsx"));
@@ -140,6 +142,7 @@ const ROUTES = {
   "/admin/success-stories": SuccessStoriesAdmin,
   "/admin/success-stories/create": SuccessStoriesAdmin,
   "/admin/system-management": SystemManagement,
+  ...Object.fromEntries(Object.keys(managementPages).map(key=>[managementUrl(key),ApplicationManagement])),
   "/admin/database-master": DatabaseMaster,
   "/admin/software-tickets": Tickets,
   "/admin/software-tickets/create": CreateTicket,
@@ -192,7 +195,7 @@ const isSuperAdminSession = (user) => {
     && role?.is_active !== false;
 };
 
-const SUPER_ADMIN_PERMISSIONS = { is_super_admin: true, modules: [] };
+
 
 const ADMIN_ROUTE_PERMISSIONS = [
   { pattern: /^\/admin\/profiles\/edit\//, moduleKey: "admin_side_profile", permission: "edit" },
@@ -218,7 +221,7 @@ const MOBILE_NAV_PATHS = new Set([
 export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
-  const path = location.pathname.replace(/\/+$/, "") || "/";
+  const path = location.pathname.replace(/\/+$/, "").replace(/^\/[\w/-]+\/public\/((?:workshop|melava)-registration)$/, "/$1") || "/";
   const [adminPermissionState, setAdminPermissionState] = useState({
     token: null,
     data: null,
@@ -330,13 +333,21 @@ export default function App() {
   }, [sessionToken, candidateProfileCheckEnabled]);
 
   useEffect(() => {
-    if (!sessionToken || sessionRole !== "admin" || isSuperAdmin) return undefined;
+    if (!sessionToken || sessionRole !== "admin") return undefined;
 
-    let active = true;
+    let active = true, interval = 30000, timer;
+    let inFlight = false, invalidated = false, lastVerifiedAt = 0;
     const refreshPermissions = () => {
-      request("/system/my-permissions")
+      clearTimeout(timer);
+      if (!active || inFlight || getSession()?.token !== sessionToken) return;
+      inFlight = true;
+      invalidated = false;
+      request("/system/my-permissions", { cacheBypass: true })
         .then((response) => {
-          if (active && Array.isArray(response.data?.modules)) {
+          if (!active || invalidated || getSession()?.token !== sessionToken) return;
+          if (Array.isArray(response.data?.modules)) {
+            interval = Math.max(1, Number(response.data.sync_seconds) || 30) * 1000;
+            lastVerifiedAt = Date.now();
             setAdminPermissionState({
               token: sessionToken,
               data: response.data,
@@ -355,7 +366,7 @@ export default function App() {
           }
         })
         .catch((error) => {
-          if (active) {
+          if (active && !invalidated && getSession()?.token === sessionToken) {
             console.error("Unable to load admin module permissions.", error);
             setAdminPermissionState({
               token: sessionToken,
@@ -365,22 +376,51 @@ export default function App() {
               retry: adminPermissionRetry,
             });
           }
+        }).finally(() => {
+          inFlight = false;
+          if (!active) return;
+          if (invalidated) {
+            refreshPermissions();
+          } else {
+            timer = setTimeout(refreshWhenVisible, interval);
+          }
         });
     };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "hidden") return;
+      if (Date.now() - lastVerifiedAt >= interval) refreshPermissions();
+    };
+    const invalidatePermissions = () => {
+      invalidated = true;
+      lastVerifiedAt = 0;
+      setAdminPermissionState({
+        token: sessionToken, data: null, status: "loading", error: "", retry: adminPermissionRetry,
+      });
+      refreshPermissions();
+    };
+    const clearPermissions = () => {
+      if (getSession()?.token === sessionToken) return;
+      active = false;
+      clearTimeout(timer);
+      setAdminPermissionState({ token: null, data: null, status: "idle", error: "", retry: -1 });
+    };
     refreshPermissions();
-    window.addEventListener("admin:permissions-updated", refreshPermissions);
-    window.addEventListener("focus", refreshPermissions);
+    window.addEventListener("admin:permissions-updated", invalidatePermissions);
+    window.addEventListener("auth:session-changed", clearPermissions);
+    window.addEventListener("focus", refreshWhenVisible);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
 
     return () => {
       active = false;
-      window.removeEventListener("admin:permissions-updated", refreshPermissions);
-      window.removeEventListener("focus", refreshPermissions);
+      clearTimeout(timer);
+      window.removeEventListener("admin:permissions-updated", invalidatePermissions);
+      window.removeEventListener("auth:session-changed", clearPermissions);
+      window.removeEventListener("focus", refreshWhenVisible);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
   }, [sessionToken, sessionRole, isSuperAdmin, adminPermissionRetry]);
 
-  const adminPermissions = isSuperAdmin
-    ? SUPER_ADMIN_PERMISSIONS
-    : adminPermissionState.token === sessionToken
+  const adminPermissions = adminPermissionState.token === sessionToken
       ? adminPermissionState.data
       : null;
   const permissionContext = {
@@ -449,14 +489,12 @@ export default function App() {
     && loggedIn
     && session.role === "admin"
     && !isChangePasswordPath
-    && !isSuperAdmin
     && (adminPermissionState.token !== sessionToken
       || adminPermissionState.retry !== adminPermissionRetry
-      || adminPermissionState.status === "loading");
+      || !["loaded", "error"].includes(adminPermissionState.status));
   const adminPermissionsFailed = isAdminPath
     && loggedIn
     && session.role === "admin"
-    && !isSuperAdmin
     && adminPermissionState.token === sessionToken
     && adminPermissionState.retry === adminPermissionRetry
     && adminPermissionState.status === "error";
@@ -494,7 +532,7 @@ export default function App() {
   if (wrongRole) return null;
   if (mustChangePassword) return null;
   if (adminPermissionsPending) {
-    return <main className="app-access-error" role="status">Loading your role permissions…</main>;
+    return <main className="app-admin-loading" aria-busy="true"><RouteLoadingFallback /></main>;
   }
   if (adminPermissionsFailed && !isChangePasswordPath) {
     return (
@@ -508,7 +546,7 @@ export default function App() {
     );
   }
   if (isAdminPath && loggedIn && session.role === "admin" && !isChangePasswordPath) {
-    if (adminRouteDenied) {
+    if (adminRouteDenied || (path.startsWith(managementRoot) && !isSuperAdmin)) {
       return (
         <main className="app-access-error" role="alert">
           <h1>Access denied</h1>
@@ -521,8 +559,8 @@ export default function App() {
   // CHANGED: find the page (and the id from the URL, if any)
   const { Page: Matched, params, pageProps } = matchRoute(path);
   const Page = needsLogin ? Login : Matched;
-  const pageKey = PROFILE_LIST_ROUTES.has(path) ? "/admin/profiles" : `${path}-${params.id || ""}`;
-  const showAdminShell = isAdminPath && !needsLogin && Page !== Receipt && Page !== MelavaBioDataPage;
+  const pageKey = Page === ApplicationManagement ? managementRoot : PROFILE_LIST_ROUTES.has(path) ? "/admin/profiles" : `${path}-${params.id || ""}`;
+  const showAdminShell = Page !== ApplicationManagement && isAdminPath && !needsLogin && Page !== Receipt && Page !== MelavaBioDataPage;
   const adminContentClass = Page === DatabaseMaster ? "dbm-content"
     : Page === SystemManagement ? "sm-content"
       : Page === ProfileDetail ? "adm-content-profile-detail" : "";
@@ -555,7 +593,9 @@ export default function App() {
             hasProfile: candidateProfileState.token === sessionToken ? candidateProfileState.hasProfile : undefined,
             gender: candidateProfileState.token === sessionToken ? candidateProfileState.gender || "" : "",
           }}>
-            <Suspense fallback={<RouteLoadingFallback />}>
+            <Suspense fallback={isAdminPath
+              ? <main className="app-admin-loading" aria-busy="true"><RouteLoadingFallback /></main>
+              : <RouteLoadingFallback />}>
               {showAdminShell ? (
                 <AdminShell currentPath={path} contentClassName={adminContentClass}>
                   <Suspense fallback={<RouteLoadingFallback />}>{pageContent}</Suspense>

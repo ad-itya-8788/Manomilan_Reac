@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\UploadStorage;
+
 use Illuminate\Http\Request;
 use App\CandidateRequest;
 
@@ -111,8 +113,7 @@ public function show($id)
 
     if ($request->hasFile('image')) {
         $image = $request->file('image');
-        $imageName = time().'.'.$image->getClientOriginalExtension();
-        $image->move(public_path('candidate_images'), $imageName);
+        $imageName = UploadStorage::legacy($image, 'candidate_images');
     }
 
     CandidateRequest::create([
@@ -202,23 +203,16 @@ public function show($id)
         ]);
 
         // Handle image removal/upload
-        $imageName = $candidate->image;
+        $oldImage = $imageName = $candidate->image;
         if ($request->boolean('remove_image')) {
-            if (!empty($imageName) && file_exists(public_path('candidate_images/' . $imageName))) {
-                @unlink(public_path('candidate_images/' . $imageName));
-            }
             $imageName = null;
         } elseif ($request->hasFile('image')) {
             // Replace existing with new upload
-            if (!empty($imageName) && file_exists(public_path('candidate_images/' . $imageName))) {
-                @unlink(public_path('candidate_images/' . $imageName));
-            }
             $image = $request->file('image');
-            $imageName = time().'.'.$image->getClientOriginalExtension();
-            $image->move(public_path('candidate_images'), $imageName);
+            $imageName = UploadStorage::legacy($image, 'candidate_images');
         }
 
-        $candidate->update([
+        $updated = $candidate->update([
             'name' => $request->name,
             'birth_date' => $request->birth_date,
             'birth_time' => $request->birth_time,
@@ -240,6 +234,9 @@ public function show($id)
             'updated_by' => auth()->id() ?? null
         ]);
 
+        if ($updated && $oldImage && $oldImage !== $imageName && basename($oldImage) === $oldImage) {
+            \Illuminate\Support\Facades\DB::afterCommit(fn () => \Illuminate\Support\Facades\Storage::disk('candidate_requests')->delete($oldImage));
+        }
         return redirect()->route('candidate.edit', ['id' => $candidate->id])
     ->with('success', 'Candidate updated successfully!');
         } catch (\Throwable $e) {

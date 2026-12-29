@@ -20,9 +20,20 @@
     RewriteRule ^ index.php [L]
 </IfModule>
 
+<IfModule php_module>
+    php_value upload_max_filesize 30M
+    php_value post_max_size 128M
+    php_value max_input_time 300
+</IfModule>
+
 <IfModule mod_setenvif.c>
     SetEnvIf Request_URI "^/(storage|uploads)/" public_media
     SetEnvIf Request_URI "^/build/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$" immutable_asset
+    SetEnvIf Request_URI "/website/optimized/[^/]+-[a-f0-9]{10}\.webp$" immutable_asset
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json image/svg+xml
 </IfModule>
 
 <IfModule mod_headers.c>

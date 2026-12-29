@@ -332,6 +332,7 @@ export const invalidateCandidateProfileCache = () => {
 };
 
 const notifyCandidateProfileChanged = (result) => {
+  if (result?.profile || result?.profile_completion != null) invalidateCandidateProfileCache();
   if (result?.profile) {
     updateCachedUserProfile(result.profile);
     window.dispatchEvent(new CustomEvent("candidate:profile-updated", {
@@ -386,13 +387,11 @@ export const refreshDashboard = async () => {
 };
 
 export const createCandidateProfile = async (payload) => {
-  invalidateCandidateProfileCache();
   const result = data(await request("/candidate/profile", { method: "POST", body: payload }));
   return notifyCandidateProfileChanged(result);
 };
 
 export const updateCandidateProfile = async (payload) => {
-  invalidateCandidateProfileCache();
   return notifyCandidateProfileChanged(
     data(await request("/candidate/profile", { method: "PUT", body: payload })),
   );
@@ -401,30 +400,27 @@ export const updateCandidateProfile = async (payload) => {
 export const uploadCandidatePhoto = async (file) => {
   const form = new FormData();
   form.append("photo", file);
-  invalidateCandidateProfileCache();
   return notifyCandidateProfileChanged(
     data(await request("/candidate/profile/photo", { method: "POST", body: form })),
   );
 };
 
 export const removeCandidatePhoto = async () =>
-  (invalidateCandidateProfileCache(), notifyCandidateProfileChanged(
+  notifyCandidateProfileChanged(
     data(await request("/candidate/profile/photo", { method: "DELETE" })),
-  ));
+  );
 
 export const uploadCandidateBodyPhotos = async (photos) => {
   const form = new FormData();
   Object.entries(photos).forEach(([field, file]) => {
     if (file) form.append(field, file);
   });
-  invalidateCandidateProfileCache();
   return notifyCandidateProfileChanged(
     data(await request("/candidate/profile/body-photos", { method: "POST", body: form })),
   );
 };
 
 export const removeCandidateBodyPhoto = async (field) => {
-  invalidateCandidateProfileCache();
   return notifyCandidateProfileChanged(
     data(await request(`/candidate/profile/body-photos/${field}`, { method: "DELETE" })),
   );
@@ -433,14 +429,12 @@ export const removeCandidateBodyPhoto = async (field) => {
 export const uploadCandidateAdditionalPhotos = async (photos) => {
   const form = new FormData();
   photos.forEach((file) => form.append("photos[]", file));
-  invalidateCandidateProfileCache();
   return notifyCandidateProfileChanged(
     data(await request("/candidate/profile/additional-photos", { method: "POST", body: form })),
   );
 };
 
 export const removeCandidateAdditionalPhoto = async (index) => {
-  invalidateCandidateProfileCache();
   return notifyCandidateProfileChanged(
     data(await request(`/candidate/profile/additional-photos/${index}`, { method: "DELETE" })),
   );
@@ -541,6 +535,16 @@ export const getInterests = async (mode = "sent", params = {}) => {
   const result = data(await request(`${path}${query ? `?${query}` : ""}`));
   writeQueryCache(cacheKey, result);
   return result;
+};
+
+export const setProfileLike = async (id, liked) => {
+  const result = data(await request("/candidate/matches/" + id + "/like", {
+    method: liked ? "POST" : "DELETE",
+  }));
+  updateCachedCandidateFeeds(id, { liked: result.liked });
+  invalidateMatchesCache();
+  matchRequestCache.clear();
+  return result.liked;
 };
 
 export const sendInterest = async (profileId) => {

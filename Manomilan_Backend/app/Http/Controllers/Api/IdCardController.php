@@ -995,16 +995,21 @@ class IdCardController extends Controller
             'elementSizes.*.width' => ['required', 'numeric', 'min:3', 'max:100'],
             'elementSizes.*.height' => ['required', 'numeric', 'min:3', 'max:100'],
             'textStyles' => ['sometimes', "array:{$textStyleKeys}"],
-            'textStyles.*' => ['sometimes', 'array:bold,italic,underline,fontScale,color,backgroundColor,align,showIcon,showLabel'],
+            'textStyles.*' => ['sometimes', 'array:bold,italic,underline,fontScale,fontWeight,color,backgroundColor,align,showIcon,showLabel,borderColor,borderWidth,borderStyle,borderRadius'],
             'textStyles.*.bold' => ['sometimes', 'boolean'],
             'textStyles.*.italic' => ['sometimes', 'boolean'],
             'textStyles.*.underline' => ['sometimes', 'boolean'],
             'textStyles.*.showIcon' => ['sometimes', 'boolean'],
             'textStyles.*.showLabel' => ['sometimes', 'boolean'],
             'textStyles.*.fontScale' => ['sometimes', 'numeric', 'min:0.1', 'max:100'],
+            'textStyles.*.fontWeight' => ['sometimes', 'numeric', 'min:100', 'max:900'],
             'textStyles.*.color' => ['sometimes', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'textStyles.*.backgroundColor' => ['sometimes', 'regex:/^(transparent|#[0-9a-fA-F]{6})$/'],
             'textStyles.*.align' => ['sometimes', Rule::in(['left', 'center', 'right'])],
+            'textStyles.*.borderColor' => ['sometimes', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'textStyles.*.borderWidth' => ['sometimes', 'numeric', 'min:0', 'max:5'],
+            'textStyles.*.borderStyle' => ['sometimes', Rule::in(['solid', 'dashed', 'dotted', 'none'])],
+            'textStyles.*.borderRadius' => ['sometimes', 'numeric', 'min:0', 'max:20'],
         ])->validate();
 
         $settings = $this->mergeSettings($input);
@@ -1040,16 +1045,21 @@ class IdCardController extends Controller
             'elementSizes.*.width' => ['required', 'numeric', 'min:3', 'max:100'],
             'elementSizes.*.height' => ['required', 'numeric', 'min:3', 'max:100'],
             'textStyles' => ['present', 'array'],
-            'textStyles.*' => ['sometimes', 'array:bold,italic,underline,fontScale,color,backgroundColor,align,showIcon,showLabel'],
+            'textStyles.*' => ['sometimes', 'array:bold,italic,underline,fontScale,fontWeight,color,backgroundColor,align,showIcon,showLabel,borderColor,borderWidth,borderStyle,borderRadius'],
             'textStyles.*.bold' => ['sometimes', 'boolean'],
             'textStyles.*.italic' => ['sometimes', 'boolean'],
             'textStyles.*.underline' => ['sometimes', 'boolean'],
             'textStyles.*.showIcon' => ['sometimes', 'boolean'],
             'textStyles.*.showLabel' => ['sometimes', 'boolean'],
             'textStyles.*.fontScale' => ['sometimes', 'numeric', 'min:0.1', 'max:100'],
+            'textStyles.*.fontWeight' => ['sometimes', 'numeric', 'min:100', 'max:900'],
             'textStyles.*.color' => ['sometimes', 'regex:/^#[0-9a-fA-F]{6}$/'],
             'textStyles.*.backgroundColor' => ['sometimes', 'regex:/^(transparent|#[0-9a-fA-F]{6})$/'],
             'textStyles.*.align' => ['sometimes', Rule::in(['left', 'center', 'right'])],
+            'textStyles.*.borderColor' => ['sometimes', 'regex:/^#[0-9a-fA-F]{6}$/'],
+            'textStyles.*.borderWidth' => ['sometimes', 'numeric', 'min:0', 'max:5'],
+            'textStyles.*.borderStyle' => ['sometimes', Rule::in(['solid', 'dashed', 'dotted', 'none'])],
+            'textStyles.*.borderRadius' => ['sometimes', 'numeric', 'min:0', 'max:20'],
             'ageGroups' => ['array', 'max:20'],
             'ageGroups.*.code' => ['required', 'string', 'max:10', 'regex:/^[A-Za-z0-9-]+$/'],
             'ageGroups.*.label' => ['nullable', 'string', 'max:30'],
@@ -1100,6 +1110,15 @@ class IdCardController extends Controller
             }
             if (array_key_exists('fontScale', $style)) {
                 $settings['textStyles'][$key]['fontScale'] = (float) $style['fontScale'];
+            }
+            if (array_key_exists('fontWeight', $style)) {
+                $settings['textStyles'][$key]['fontWeight'] = (int) $style['fontWeight'];
+            }
+            if (array_key_exists('borderWidth', $style)) {
+                $settings['textStyles'][$key]['borderWidth'] = (float) $style['borderWidth'];
+            }
+            if (array_key_exists('borderRadius', $style)) {
+                $settings['textStyles'][$key]['borderRadius'] = (float) $style['borderRadius'];
             }
         }
         foreach ($settings as $key => $value) {

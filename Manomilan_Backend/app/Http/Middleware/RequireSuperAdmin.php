@@ -30,6 +30,10 @@ class RequireSuperAdmin
             return response()->json(['success' => false, 'message' => 'Forbidden.'], 403);
         }
 
+        $key = $request->is('api/system/application*') ? 'application_management' : ($request->is('api/database-master*') ? 'database_master' : null);
+        if ($key && \App\Support\SchemaState::hasTable('system_access_settings')) {
+            abort_unless($request->user()->hasModulePermission($key, 'view'), 403, 'This management module is disabled.');
+        }
         return $next($request);
     }
 }

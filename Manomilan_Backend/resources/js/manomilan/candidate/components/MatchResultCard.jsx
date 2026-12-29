@@ -1,3 +1,4 @@
+import ProfileLike from "../components/ProfileLike";
 import {
   BadgeCheck, Briefcase, Check, GraduationCap, Heart, Loader2, MapPin,
 } from "lucide-react";
@@ -80,6 +81,7 @@ export default function MatchResultCard({
       </button>
 
       <footer className="cnd-match-actions">
+        <ProfileLike profile={match} />
         <button
           type="button"
           className={`cnd-btn cnd-btn-primary cnd-match-interest ${interestDone ? "done" : ""}`}

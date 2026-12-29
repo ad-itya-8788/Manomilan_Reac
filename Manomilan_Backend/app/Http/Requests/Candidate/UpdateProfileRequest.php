@@ -25,6 +25,15 @@ class UpdateProfileRequest extends FormRequest
         $this->merge($text);
     }
 
+    public function after(): array
+    {
+        return [function ($validator) {
+            if (!$validator->errors()->any()) {
+                \App\Services\ProfileOptions::validateChanges($this, $validator, false);
+            }
+        }];
+    }
+
     public function rules(): array
     {
         $userId = $this->user()?->id;
@@ -52,6 +61,9 @@ class UpdateProfileRequest extends FormRequest
             'address' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'country' => ['sometimes', 'nullable', 'string', 'max:255'],
             'state' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'district' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'taluka' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'pincode' => ['sometimes', 'nullable', 'string', 'max:20'],
             'city' => ['sometimes', 'nullable', 'string', 'max:255'],
             'permanent_address' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'source_of_information' => ['sometimes', 'nullable', 'string', 'max:255'],

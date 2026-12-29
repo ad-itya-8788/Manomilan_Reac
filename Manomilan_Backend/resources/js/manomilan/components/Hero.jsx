@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { request } from "../api";
+import { homeImage } from "./homeImage.js";
 
 const REGISTER_URL = "/melava-registration";
 const SHOW_WORKSHOP_REGISTRATION = true;
 
 const BACKGROUNDS = [
-  "/website/bg_slider.jpg",
-  "https://images.pexels.com/photos/29450289/pexels-photo-29450289.jpeg",
+  homeImage("/website/gallery2.jpeg"),
+  homeImage("/website/gallery3.jpeg"),
 ];
 
 const ig = (path) => `https://www.instagram.com/reel/${path}`;
@@ -51,38 +52,42 @@ const RIGHT_FALLBACKS = [
   "/website/upcoming.jpeg",
 ];
 
-// Phone-shaped frame that scrolls sideways every 1 second.
+// Manual controls keep each reel available without distracting automatic scrolling.
 function ReelFrame({ reels, title, fallbacks }) {
   const track = useRef(null);
+  const [current, setCurrent] = useState(0);
 
-  useEffect(() => {
+  const move = (direction) => {
     const el = track.current;
-    if (!el) return undefined;
-    let i = 0;
-    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const id = setInterval(() => {
-      i = (i + 1) % reels.length;
-      el.scrollTo({ left: el.clientWidth * i, behavior: reduceMotion ? "auto" : "smooth" });
-    }, 1000);
-    return () => clearInterval(id);
-  }, [reels.length]);
+    if (!el) return;
+    const next = (current + direction + reels.length) % reels.length;
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ left: el.clientWidth * next, behavior: reduceMotion ? "instant" : "smooth" });
+  };
 
   return (
     <div className="mmh-reel-frame">
       {title ? <span className="mmh-reel-caption">{title}</span> : null}
       <div className="reel mmh-reel">
-        <div className="reel-track" ref={track}>
+        <div className="reel-track" ref={track} onScroll={(event) => {
+          const el = event.currentTarget;
+          if (el.clientWidth) setCurrent(Math.round(el.scrollLeft / el.clientWidth));
+        }}>
           {reels.map((r, i) => (
             <div className="reel-slide" key={r.img}>
               <a href={r.href} target="_blank" rel="noreferrer" aria-label={`${r.alt} — watch on Instagram`}>
                 <img
-                  src={r.img}
+                  src={homeImage(r.img, fallbacks[i % fallbacks.length])}
                   alt={r.alt}
                   loading="lazy"
+                  decoding="async"
                   onError={(e) => {
                     e.currentTarget.onerror = null;
                     const fallback = fallbacks?.length ? fallbacks[i % fallbacks.length] : "";
-                    if (fallback) e.currentTarget.src = fallback;
+                    if (fallback && !e.currentTarget.dataset.fallback) {
+                      e.currentTarget.dataset.fallback = "1";
+                      e.currentTarget.src = homeImage(fallback);
+                    }
                   }}
                 />
                 <span className="reel-play" aria-hidden="true">
@@ -92,6 +97,15 @@ function ReelFrame({ reels, title, fallbacks }) {
             </div>
           ))}
         </div>
+      </div>
+      <div className="mmh-reel-controls" role="group" aria-label={`${title} navigation`}>
+        <button type="button" onClick={() => move(-1)} aria-label={`Previous ${title} reel`}>
+          <i className="bi bi-chevron-left" aria-hidden="true" />
+        </button>
+        <span>{current + 1} / {reels.length}</span>
+        <button type="button" onClick={() => move(1)} aria-label={`Next ${title} reel`}>
+          <i className="bi bi-chevron-right" aria-hidden="true" />
+        </button>
       </div>
     </div>
   );
@@ -149,8 +163,22 @@ export default function Hero() {
   }, []);
 
   useEffect(() => {
-    const id = setInterval(() => setActive((a) => (a + 1) % BACKGROUNDS.length), 5000);
-    return () => clearInterval(id);
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let timer;
+    const sync = () => {
+      clearInterval(timer);
+      if (!motion.matches && !document.hidden) {
+        timer = setInterval(() => setActive((a) => (a + 1) % BACKGROUNDS.length), 5000);
+      }
+    };
+    sync();
+    motion.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      clearInterval(timer);
+      motion.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
   }, []);
 
   const workshopFee = (() => {
@@ -291,7 +319,9 @@ export default function Hero() {
           <div className="mmh-hero-center">
             <span className="mmh-hero-logo-wrap">
               <img
-                src="/website/Mano_Milan_Final_Website.png"
+                src={homeImage("/website/Mano_Milan_Final_Website.png")}
+                fetchPriority="high"
+                decoding="async"
                 alt="Aaryans Manomilan Logo"
                 className="mmh-hero-logo"
               />

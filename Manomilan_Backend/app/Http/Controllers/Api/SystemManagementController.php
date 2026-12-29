@@ -51,7 +51,7 @@ class SystemManagementController extends Controller
         return response()->json([
             'success' => true,
             'data' => [
-                'roles' => $roles,
+                'application_admin'=>request()->user()->isSuperAdmin(), 'roles' => $roles,
                 'modules' => $modules,
                 'statistics' => [
                     'roles' => Role::count(),
@@ -158,6 +158,7 @@ class SystemManagementController extends Controller
         try {
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255', 'unique:roles,name'],
+            'candidate_portal'=>['sometimes','boolean'],
             'user_type' => ['required', 'string', 'max:255', 'unique:roles,user_type'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
@@ -172,7 +173,7 @@ class SystemManagementController extends Controller
                     && in_array('/dashboard', $module->api_prefixes ?: [], true)
             );
 
-            if ($dashboardModule) {
+            if ($dashboardModule && !$this->isCandidateRole($role)) {
                 ModulePermission::create([
                     'role_id' => $role->id,
                     'module_id' => $dashboardModule->id,
@@ -219,8 +220,10 @@ class SystemManagementController extends Controller
             return response()->json(['success' => false, 'message' => 'The Super Admin identity is reserved.'], 422);
         }
 
+        abort_if(isset($data['name']) && strtolower(trim($data['name']))==='candidate' && !$this->isCandidateRole($role),422,'Use a candidate portal role.');
         $old = $role->only(array_keys($data));
         $role->fill($data)->save();
+        DB::afterCommit(fn()=>\Illuminate\Support\Facades\Cache::forever('mobile.changed',(string)str()->uuid()));
         $this->auditLogger->log($request->user(), 'role.updated', 'system_configuration', 'Role', $role->id, null, $old, $role->only(array_keys($data)));
 
         return response()->json(['success' => true, 'data' => $role]);
@@ -277,6 +280,8 @@ class SystemManagementController extends Controller
 
         $old = $role->only(['id', 'name', 'user_type']);
         $role->delete();
+        DB::afterCommit(fn()=>\Illuminate\Support\Facades\Cache::forever('mobile.changed',(string)str()->uuid()));
+        DB::afterCommit(fn()=>\Illuminate\Support\Facades\Cache::forever('mobile.changed',(string)str()->uuid()));
         $this->auditLogger->log($request->user(), 'role.deleted', 'system_configuration', 'Role', $old['id'], null, $old, []);
 
         return response()->json(['success' => true]);
@@ -517,6 +522,7 @@ class SystemManagementController extends Controller
 
         $old = $module->only(array_keys($data));
         $module->fill($data)->save();
+        DB::afterCommit(fn()=>\Illuminate\Support\Facades\Cache::forever('mobile.changed',(string)str()->uuid()));
         $this->auditLogger->log($request->user(), 'module.updated', 'system_configuration', 'Module', $module->id, null, $old, $module->only(array_keys($data)));
 
         return response()->json(['success' => true, 'data' => $module->fresh()]);
@@ -579,6 +585,7 @@ class SystemManagementController extends Controller
 
         $old = $module->only(['id', 'module_key', 'module_name']);
         $module->delete();
+        DB::afterCommit(fn()=>\Illuminate\Support\Facades\Cache::forever('mobile.changed',(string)str()->uuid()));
         $this->auditLogger->log($request->user(), 'module.deleted', 'system_configuration', 'Module', $old['id'], null, $old, []);
 
         return response()->json(['success' => true]);
@@ -658,6 +665,7 @@ class SystemManagementController extends Controller
         $user->role()->associate($role);
         $user->user_type = $role->user_type;
         $user->save();
+        DB::afterCommit(fn()=>\Illuminate\Support\Facades\Cache::forever('mobile.changed',(string)str()->uuid()));
         $this->auditLogger->log($request->user(), 'user.role_changed', 'authentication_security', 'User', $user->id, $user->profile_id, ['role' => $oldRole], ['role' => $role->name]);
 
         return response()->json(['success' => true, 'data' => $user->load('role')]);
@@ -774,6 +782,6 @@ class SystemManagementController extends Controller
 
     private function isCandidateRole(Role $role): bool
     {
-        return strtolower(trim((string) $role->name)) === 'candidate';
+        return $role->candidate_portal || strtolower(trim((string) $role->name)) === 'candidate';
     }
 }

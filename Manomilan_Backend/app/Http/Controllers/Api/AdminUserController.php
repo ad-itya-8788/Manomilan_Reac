@@ -142,31 +142,7 @@ class AdminUserController extends Controller
             ], 404);
         }
 
-        $temporaryPassword = 'password';
-
-        try {
-            DB::transaction(function () use ($user, $temporaryPassword) {
-                $user->password = $temporaryPassword;
-                $user->is_password_changed = false;
-                $user->save();
-            });
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Unable to reset this password right now.',
-            ], 500);
-        }
-
-        return response()->json([
-            'success' => true,
-            'message' => 'The default password was assigned. The account holder must change it after signing in.',
-            'data' => [
-                'user_id' => $user->id,
-                'default_password' => $temporaryPassword,
-            ],
-        ]);
+        return app(SystemAccessController::class)->resetPassword($request, $user);
     }
 
     private function isSuperAdmin(Request $request): bool

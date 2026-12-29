@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use App\MelavaPendingRegistration;
 use App\Models\User;
@@ -214,14 +216,20 @@ class MelavaRegistrationController extends Controller
         if (! $registration && $pending) {
             $registrationData = json_decode($pending->registration_data, true) ?: [];
             $files = $registrationData['_pending_files'] ?? [];
+            $ownsDraft = hash_equals($this->draftProof($pending), (string) $request->cookie('melava_owner_'.$pending->id, ''));
+            if (! $ownsDraft) {
+                $files = array_intersect_key($files, array_flip(['profilePhoto', 'full_body_photo', 'half_body_photo', 'selfie_photo', 'candidate_photos', 'additional_photos']));
+            }
+            $request->attributes->set('draftPreviewPaths', \Illuminate\Support\Arr::flatten($files));
             $profile?->loadMissing('profileDocuments');
             $photos = $profile?->photos ?? [];
-            $draftUrl = function (string $fileKey, string $dataKey, ?string $profilePath = null) use ($files, $registrationData): string {
+            $draftUrl = function (string $fileKey, string $dataKey, ?string $profilePath = null) use ($files, $registrationData, $request): string {
                 $path = $files[$fileKey] ?? $registrationData[$dataKey] ?? $profilePath;
-                return $this->fileUrl(request(), is_string($path) ? $path : null);
+
+                return $this->fileUrl($request, is_string($path) ? $path : null);
             };
-            $draftUrls = function (string $fileKey, string $dataKey, string $profileKey) use ($files, $registrationData, $profile, $photos): array {
-                return $this->fileUrls(request(), array_values(array_unique(array_merge(
+            $draftUrls = function (string $fileKey, string $dataKey, string $profileKey) use ($files, $registrationData, $profile, $photos, $request): array {
+                return $this->fileUrls($request, array_values(array_unique(array_merge(
                     $profile ? $this->photoList($profile, $profileKey, $photos) : [],
                     $this->photoPaths($registrationData[$dataKey] ?? []),
                     $this->photoPaths($files[$fileKey] ?? [])
@@ -239,7 +247,7 @@ class MelavaRegistrationController extends Controller
                     'user_id' => $pending->user_id,
                     'profile_id' => $pending->profile_id,
                     'registration_data' => $registrationData,
-                    'payment_screenshot_url' => $this->fileUrl(request(), $files['payment_screenshot'] ?? null),
+                    'payment_screenshot_url' => $this->fileUrl($request, $files['payment_screenshot'] ?? null),
                     'profile_photo_url' => $draftUrl('profilePhoto', 'profilePhoto', $profile ? $this->profilePhotoPath($profile, 'profile_photo', $photos) : null),
                     'full_body_photo_url' => $draftUrl('full_body_photo', 'full_body_photo', $profile ? $this->profilePhotoPath($profile, 'full_body_photo', $photos) : null),
                     'half_body_photo_url' => $draftUrl('half_body_photo', 'half_body_photo', $profile ? $this->profilePhotoPath($profile, 'half_body_photo', $photos) : null),
@@ -366,7 +374,7 @@ class MelavaRegistrationController extends Controller
                 'registration' => $registration ? [
                     'id' => $registration->id,
                     'payment_verified' => (bool) $registration->payment_verified,
-                    'payment_screenshot_url' => $this->fileUrl(request(), $registration->payment_screenshot),
+                    'payment_screenshot_url' => $this->fileUrl($request, $registration->payment_screenshot),
                     'is_booklet_req' => (bool) $registration->is_booklet_req,
                     'registration_fee' => (float) $campaign->registration_fee,
                     'booklet_fee' => (float) $campaign->booklet_fee,
@@ -375,22 +383,22 @@ class MelavaRegistrationController extends Controller
                         + ($registration->is_booklet_req ? (float) $campaign->booklet_fee : 0),
                 ] : null,
                 'has_registration' => (bool) $registration,
-                'profile_photo_url' => $this->fileUrl(request(), $this->profilePhotoPath($profile, 'profile_photo', $photos)),
-                'full_body_photo_url' => $this->fileUrl(request(), $this->profilePhotoPath($profile, 'full_body_photo', $photos)),
-                'half_body_photo_url' => $this->fileUrl(request(), $this->profilePhotoPath($profile, 'half_body_photo', $photos)),
-                'selfie_photo_url' => $this->fileUrl(request(), $this->profilePhotoPath($profile, 'selfie_photo', $photos)),
-                'candidate_photos_urls' => $this->fileUrls(request(), $this->photoList($profile, 'candidate_photos', $photos)),
-                'additional_photos_urls' => $this->fileUrls(request(), $this->photoList($profile, 'additional_photos', $photos)),
-                'identification_proof_url' => $this->fileUrl(request(), $profile->profileDocuments?->aadhaar_card ?: $profile->getAttribute('identificationProof')),
-                'pan_card_url' => $this->fileUrl(request(), $profile->profileDocuments?->pan_card),
-                'passport_url' => $this->fileUrl(request(), $profile->profileDocuments?->passport),
-                'birth_date_proof_url' => $this->fileUrl(request(), $profile->profileDocuments?->birth_certificate ?: $profile->getAttribute('birthDateProof')),
-                'address_proof_url' => $this->fileUrl(request(), $profile->profileDocuments?->address_proof ?: $profile->getAttribute('addressProof')),
-                'education_proof_url' => $this->fileUrl(request(), $profile->profileDocuments?->education_certificate ?: $profile->getAttribute('educationProof')),
-                'profession_proof_url' => $this->fileUrl(request(), $profile->profileDocuments?->profession_proof ?: $profile->getAttribute('professionProof')),
-                'income_proof_url' => $this->fileUrl(request(), $profile->profileDocuments?->income_proof ?: $profile->getAttribute('incomeProof')),
-                'caste_certificate_url' => $this->fileUrl(request(), $profile->profileDocuments?->caste_certificate ?: $profile->getAttribute('casteCertificate')),
-                'medical_fitness_certificate_url' => $this->fileUrl(request(), $profile->profileDocuments?->medical_fitness_certificate ?: $profile->getAttribute('medicalFitnessCertificate')),
+                'profile_photo_url' => $this->fileUrl($request, $this->profilePhotoPath($profile, 'profile_photo', $photos)),
+                'full_body_photo_url' => $this->fileUrl($request, $this->profilePhotoPath($profile, 'full_body_photo', $photos)),
+                'half_body_photo_url' => $this->fileUrl($request, $this->profilePhotoPath($profile, 'half_body_photo', $photos)),
+                'selfie_photo_url' => $this->fileUrl($request, $this->profilePhotoPath($profile, 'selfie_photo', $photos)),
+                'candidate_photos_urls' => $this->fileUrls($request, $this->photoList($profile, 'candidate_photos', $photos)),
+                'additional_photos_urls' => $this->fileUrls($request, $this->photoList($profile, 'additional_photos', $photos)),
+                'identification_proof_url' => $this->fileUrl($request, $profile->profileDocuments?->aadhaar_card ?: $profile->getAttribute('identificationProof')),
+                'pan_card_url' => $this->fileUrl($request, $profile->profileDocuments?->pan_card),
+                'passport_url' => $this->fileUrl($request, $profile->profileDocuments?->passport),
+                'birth_date_proof_url' => $this->fileUrl($request, $profile->profileDocuments?->birth_certificate ?: $profile->getAttribute('birthDateProof')),
+                'address_proof_url' => $this->fileUrl($request, $profile->profileDocuments?->address_proof ?: $profile->getAttribute('addressProof')),
+                'education_proof_url' => $this->fileUrl($request, $profile->profileDocuments?->education_certificate ?: $profile->getAttribute('educationProof')),
+                'profession_proof_url' => $this->fileUrl($request, $profile->profileDocuments?->profession_proof ?: $profile->getAttribute('professionProof')),
+                'income_proof_url' => $this->fileUrl($request, $profile->profileDocuments?->income_proof ?: $profile->getAttribute('incomeProof')),
+                'caste_certificate_url' => $this->fileUrl($request, $profile->profileDocuments?->caste_certificate ?: $profile->getAttribute('casteCertificate')),
+                'medical_fitness_certificate_url' => $this->fileUrl($request, $profile->profileDocuments?->medical_fitness_certificate ?: $profile->getAttribute('medicalFitnessCertificate')),
             ]);
         }
 
@@ -417,6 +425,11 @@ class MelavaRegistrationController extends Controller
         }
     }
 
+    private function draftProof(MelavaPendingRegistration $draft): string
+    {
+        return hash_hmac('sha256', $draft->id.'|'.$draft->token, config('app.key'));
+    }
+
     public function saveDraft(Request $request)
     {
         try {
@@ -431,40 +444,60 @@ class MelavaRegistrationController extends Controller
             throw ValidationException::withMessages(['melava_campaign_id' => ['Invalid Melava campaign.']]);
         }
 
-        $draft = MelavaPendingRegistration::firstOrNew(['token' => $data['token'] ?? null]);
-        if (! $draft->token) {
-            $draft->token = bin2hex(random_bytes(32));
-        }
-        $previousData = is_string($draft->registration_data)
-            ? json_decode($draft->registration_data, true)
-            : [];
-        $previousData = is_array($previousData) ? $previousData : [];
-        $registrationData = is_string($data['registration_data'])
-            ? json_decode($data['registration_data'], true)
-            : $data['registration_data'];
-        if (! is_array($registrationData)) {
-            throw ValidationException::withMessages([
-                'registration_data' => ['Registration data must be valid JSON.'],
-            ]);
-        }
-        $registrationData['_pending_files'] = $previousData['_pending_files'] ?? [];
-        $registrationData = $this->storeDraftFiles($request, $registrationData, $draft->token);
-        $draft->fill([
-            'mobile' => $data['mobile'],
-            'is_existing_website_user' => $request->boolean('is_existing_website_user'),
-            'user_id' => $request->input('user_id'),
-            'profile_id' => $request->input('profile_id'),
-            'registration_data' => json_encode($registrationData, JSON_UNESCAPED_UNICODE),
-            'melava_campaign_id' => $campaign->id,
-            'melava_number' => $campaign->melava_code,
-            'status' => 'pending',
-        ])->save();
+        $draft = DB::transaction(function () use ($data, $campaign, $request) {
+            $draft = MelavaPendingRegistration::query()->lockForUpdate()->firstOrNew(['token' => $data['token'] ?? null]);
+            if ($draft->exists && ((string) $draft->mobile !== (string) $data['mobile']
+                || (int) $draft->melava_campaign_id !== (int) $campaign->id)) {
+                abort(403);
+            }
+            if (! $draft->token) {
+                $draft->token = bin2hex(random_bytes(32));
+            }
+            $previousData = is_string($draft->registration_data)
+                ? json_decode($draft->registration_data, true)
+                : [];
+            $previousData = is_array($previousData) ? $previousData : [];
+            $registrationData = is_string($data['registration_data'])
+                ? json_decode($data['registration_data'], true)
+                : $data['registration_data'];
+            if (! is_array($registrationData)) {
+                throw ValidationException::withMessages([
+                    'registration_data' => ['Registration data must be valid JSON.'],
+                ]);
+            }
+            $registrationData['_pending_files'] = $previousData['_pending_files'] ?? [];
+            $registrationData = $this->storeDraftFiles($request, $registrationData);
+            $saved = $draft->fill([
+                'mobile' => $data['mobile'],
+                'is_existing_website_user' => $request->boolean('is_existing_website_user'),
+                'user_id' => $request->input('user_id'),
+                'profile_id' => $request->input('profile_id'),
+                'registration_data' => json_encode($registrationData, JSON_UNESCAPED_UNICODE),
+                'melava_campaign_id' => $campaign->id,
+                'melava_number' => $campaign->melava_code,
+                'status' => 'pending',
+            ])->saveOrFail();
+            abort_unless($saved, 503);
+            $obsolete = array_diff(
+                \Illuminate\Support\Arr::flatten($previousData['_pending_files'] ?? []),
+                \Illuminate\Support\Arr::flatten($registrationData['_pending_files'])
+            );
+            DB::afterCommit(fn () => UploadStorage::removePending($obsolete));
 
-        return response()->json([
+            return $draft;
+        });
+
+        $response = response()->json([
             'success' => true,
             'token' => $draft->token,
             'updated_at' => $draft->updated_at?->format(DATE_ATOM),
         ]);
+        // The public mobile-number lookup alone must not grant document access.
+        if ($draft->wasRecentlyCreated) {
+            $response->cookie('melava_owner_'.$draft->id, $this->draftProof($draft), 1440,
+                '/', null, $request->isSecure(), true, false, 'lax');
+        }
+        return $response;
         } catch (\Throwable $e) {
             if ($e instanceof \Illuminate\Validation\ValidationException
                 || $e instanceof \Illuminate\Database\Eloquent\ModelNotFoundException
@@ -483,7 +516,7 @@ class MelavaRegistrationController extends Controller
         }
     }
 
-    private function storeDraftFiles(Request $request, array $registrationData, string $token): array
+    private function storeDraftFiles(Request $request, array $registrationData): array
     {
         $request->validate([
             'profilePhoto' => ['nullable', 'file', 'mimes:jpg,jpeg,png', 'max:5120'],
@@ -507,7 +540,7 @@ class MelavaRegistrationController extends Controller
             'payment_screenshot' => ['nullable', 'file', 'mimes:jpg,jpeg,png,pdf', 'max:5120'],
         ]);
 
-        $directory = 'melava_pending/'.$token;
+        $directory = 'melava_pending';
         $singleFiles = [
             'profilePhoto',
             'full_body_photo',
@@ -527,14 +560,14 @@ class MelavaRegistrationController extends Controller
 
         foreach ($singleFiles as $field) {
             if ($request->hasFile($field)) {
-                $registrationData['_pending_files'][$field] = $request->file($field)->store($directory, 'public');
+                $registrationData['_pending_files'][$field] = UploadStorage::store($request->file($field), $directory);
             }
         }
 
         foreach (['candidate_photos' => 'candidate_photos', 'additionalPhotos' => 'additional_photos'] as $input => $key) {
             if ($request->hasFile($input)) {
                 $newPaths = collect($request->file($input))
-                    ->map(fn ($file) => $file->store($directory, 'public'))
+                    ->map(fn ($file) => UploadStorage::store($file, $directory))
                     ->values()
                     ->all();
                 $registrationData['_pending_files'][$key] = array_values(array_merge(
@@ -548,7 +581,7 @@ class MelavaRegistrationController extends Controller
 
         if ($request->hasFile('payment_screenshot')) {
             $registrationData['_pending_files']['payment_screenshot'] =
-                $request->file('payment_screenshot')->store($directory, 'public');
+                UploadStorage::store($request->file('payment_screenshot'), $directory);
         }
 
         return $registrationData;
@@ -603,7 +636,7 @@ class MelavaRegistrationController extends Controller
                 ->where('melava_campaign_id', $campaign->id)
                 ->first();
             $paymentPath = $request->hasFile('payment_screenshot')
-                ? $request->file('payment_screenshot')->store('payment_screenshots', 'public')
+                ? UploadStorage::store($request->file('payment_screenshot'), 'payment_screenshots')
                 : (! empty($pendingFiles['payment_screenshot'])
                     ? $this->promotePendingFile($pendingFiles['payment_screenshot'], 'payment_screenshots')
                     : $existingRegistration?->payment_screenshot);
@@ -630,26 +663,14 @@ class MelavaRegistrationController extends Controller
                     ->where('status', 'pending')
                     ->lockForUpdate()
                     ->first();
-                $pendingDraft?->delete();
+                if ($pendingDraft && $pendingDraft->delete()) {
+                    $files = json_decode($pendingDraft->registration_data, true)['_pending_files'] ?? [];
+                    DB::afterCommit(fn () => UploadStorage::removePending($files));
+                }
             }
 
             return [$profile, $registration];
         });
-
-        if ($pendingToken !== null) {
-            try {
-                if (! Storage::disk('public')->deleteDirectory('melava_pending/'.$pendingToken)) {
-                    Log::warning('Unable to remove temporary files for a submitted Melava registration.', [
-                        'token_prefix' => substr($pendingToken, 0, 8),
-                    ]);
-                }
-            } catch (Throwable $cleanupError) {
-                Log::warning('Unable to remove temporary files for a submitted Melava registration.', [
-                    'token_prefix' => substr($pendingToken, 0, 8),
-                    'error' => $cleanupError->getMessage(),
-                ]);
-            }
-        }
 
         return response()->json([
             'success' => true,
@@ -727,7 +748,7 @@ class MelavaRegistrationController extends Controller
         }
 
         $paymentPath = $request->hasFile('payment_screenshot')
-            ? $request->file('payment_screenshot')->store('payment_screenshots', 'public')
+            ? UploadStorage::store($request->file('payment_screenshot'), 'payment_screenshots')
             : null;
         if (in_array($paymentType, ['registration', 'both'], true)) {
             if ($paymentPath) {
@@ -870,6 +891,7 @@ class MelavaRegistrationController extends Controller
     private function saveProfile(?Profile $profile, Request $request, array $data, User $user): Profile
     {
         $profile ??= new Profile();
+        $oldPhotos = $profile->only(['profile_photo', 'full_body_photo', 'half_body_photo', 'selfie_photo']);
         $pendingFiles = $this->pendingFiles($request);
         $photos = $profile->photos;
         foreach ([
@@ -879,7 +901,7 @@ class MelavaRegistrationController extends Controller
             'selfie_photo' => 'selfie_photo',
         ] as $input => $key) {
             if ($request->hasFile($input)) {
-                $photos[$key] = $request->file($input)->store('candidate_images', 'public');
+                $photos[$key] = UploadStorage::store($request->file($input), 'candidate_images');
             } elseif (! empty($pendingFiles[$input])) {
                 $photos[$key] = $this->promotePendingFile($pendingFiles[$input], 'candidate_images');
             }
@@ -888,7 +910,7 @@ class MelavaRegistrationController extends Controller
             $photos['candidate_photos'] = array_values(array_merge(
                 $this->photoPaths($photos['candidate_photos'] ?? []),
                 collect($request->file('candidate_photos'))
-                    ->map(fn ($file) => $file->store('candidate_images', 'public'))
+                    ->map(fn ($file) => UploadStorage::store($file, 'candidate_images'))
                     ->values()
                     ->all()
             ));
@@ -905,7 +927,7 @@ class MelavaRegistrationController extends Controller
             $photos['additional_photos'] = array_values(array_merge(
                 $this->photoPaths($photos['additional_photos'] ?? []),
                 collect($request->file('additionalPhotos'))
-                    ->map(fn ($file) => $file->store('candidate_images', 'public'))
+                    ->map(fn ($file) => UploadStorage::store($file, 'candidate_images'))
                     ->values()
                     ->all()
             ));
@@ -1094,7 +1116,7 @@ class MelavaRegistrationController extends Controller
         $educationCertificatePath = null;
         foreach ($documentMap as $input => $column) {
             if ($request->hasFile($input) && ! isset($documentData[$column])) {
-                $documentData[$column] = $request->file($input)->store('candidate_documents', 'public');
+                $documentData[$column] = UploadStorage::store($request->file($input), 'candidate_documents');
                 if ($column === 'education_certificate') {
                     $educationCertificatePath = $documentData[$column];
                 }
@@ -1106,7 +1128,9 @@ class MelavaRegistrationController extends Controller
             }
         }
         if ($documentData) {
+            $oldDocuments = ProfileDocument::where('profile_id', $profile->id)->first()?->only(array_keys($documentData)) ?? [];
             ProfileDocument::updateOrCreate(['profile_id' => $profile->id], $documentData);
+            DB::afterCommit(fn () => UploadStorage::removeUnused($oldDocuments));
         }
         if ($educationCertificatePath) {
             $profile->educations()->latest('id')->first()?->update([
@@ -1114,6 +1138,8 @@ class MelavaRegistrationController extends Controller
             ]);
         }
 
+        $replaced = array_diff_assoc($oldPhotos, $individualPhotoPaths);
+        DB::afterCommit(fn () => UploadStorage::removeUnused($replaced));
         return $profile->fresh();
     }
 
@@ -1207,7 +1233,7 @@ class MelavaRegistrationController extends Controller
             $pendingScreenshot = is_array($pendingData)
                 ? ($pendingData['_pending_files']['payment_screenshot'] ?? null)
                 : null;
-            if (is_string($pendingScreenshot) && Storage::disk('public')->exists($pendingScreenshot)) {
+            if (is_string($pendingScreenshot) && Storage::disk(UploadStorage::source($pendingScreenshot))->exists($pendingScreenshot)) {
                 return true;
             }
         }
@@ -1242,12 +1268,15 @@ class MelavaRegistrationController extends Controller
 
     private function pendingFiles(Request $request): array
     {
-        $token = $request->input('token');
-        if (! $token) {
+        $token = $request->input('pending_registration_token') ?: $request->input('token');
+        if (! is_string($token) || ! $token || ! $request->filled('melava_campaign_id')) {
             return [];
         }
 
-        $draft = MelavaPendingRegistration::where('token', $token)->first();
+        $draft = MelavaPendingRegistration::where('token', $token)
+            ->where('mobile', $request->input('username'))
+            ->where('melava_campaign_id', $this->campaign($request->input('melava_campaign_id'))?->id)
+            ->where('status', 'pending')->lockForUpdate()->first();
         if (! $draft) {
             return [];
         }
@@ -1260,17 +1289,7 @@ class MelavaRegistrationController extends Controller
 
     private function promotePendingFile(string $path, string $directory): string
     {
-        if (! Storage::disk('public')->exists($path)) {
-            return $path;
-        }
-
-        $filename = basename($path);
-        $target = $directory.'/'.$filename;
-        if ($path !== $target) {
-            Storage::disk('public')->move($path, $target);
-        }
-
-        return $target;
+        return UploadStorage::promote($path, $directory);
     }
 
     private function photoPaths($photos): array
@@ -1456,6 +1475,15 @@ class MelavaRegistrationController extends Controller
 
         if (str_starts_with($path, 'uploads/payment_screenshots/')) {
             $path = substr($path, strlen('uploads/'));
+        }
+
+        if (UploadStorage::disk($path) === 'local') {
+            if ($request->is('api/melava-registrations/check')
+                && ! in_array($path, $request->attributes->get('draftPreviewPaths', []), true)) {
+                return '';
+            }
+
+            return UploadStorage::preview($path);
         }
 
         return Storage::disk('public')->url($path);

@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use App\WorkshopEvent;
 use App\WorkshopRegistration;
@@ -45,7 +47,7 @@ class WorkshopRegistrationController extends Controller
             ->findOrFail($data['workshop_event_id']);
         try {
             $registration = DB::transaction(function () use ($request, $data, $event, &$path) {
-                $path = $request->file('payment_screenshot')->store('workshop_payments', 'public');
+                $path = UploadStorage::store($request->file('payment_screenshot'), 'workshop_payments');
                 if (! $path) {
                     throw new RuntimeException('Unable to store the workshop payment screenshot.');
                 }
@@ -71,6 +73,7 @@ class WorkshopRegistrationController extends Controller
                 ]);
             });
 
+            $path = null;
             return response()->json([
                 'success' => true,
                 'message' => 'Workshop registration successful.',

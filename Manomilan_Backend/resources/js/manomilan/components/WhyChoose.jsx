@@ -1,3 +1,5 @@
+import { homeImage } from "./homeImage.js";
+
 const CARDS = [
   { img: "/website/hand.png", title: "Traditional Methods Of Match Making", text: "Community-Based Introductions: The platform facilitates matches through trusted family networks, Jain Sanghs, and broader community connections." },
   { img: "/website/2.jpeg", title: "Quick Reach To The Community", text: "Quick Community Connections: Instantly connect within your Jain community for faster, meaningful matches." },
@@ -22,7 +24,7 @@ export default function WhyChoose() {
             <div key={c.title} className="col-12 col-md-6 col-lg-4">
               <div className="why-card lift mmh-why-card">
                 <div className="why-icon mmh-why-icon">
-                  <img src={c.img} width="70" height="50" alt="" />
+                  <img src={homeImage(c.img, "/website/hand.png")} width="70" height="50" alt="" loading="lazy" decoding="async" />
                 </div>
                 <h3>{c.title}</h3>
                 <p>{c.text}</p>

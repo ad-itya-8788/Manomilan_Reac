@@ -4,7 +4,9 @@ namespace App\Http\Controllers\Candidate;
 
 use App\Http\Requests\Candidate\RespondInterestRequest;
 use App\Http\Requests\Candidate\SendInterestRequest;
+use App\Models\User;
 use App\Profile;
+use App\Support\MobileProfileVisibility;
 use App\Support\SchemaState;
 use App\UserInterest;
 use Illuminate\Http\Request;
@@ -27,6 +29,9 @@ class InterestController extends CandidateController
 
             $query = UserInterest::with($this->interestRelations('received'))
                 ->where('profile_id', $me->id);
+            if (MobileProfileVisibility::mode($request) !== 'both') {
+                $query->whereHas('user.profile', fn ($profile) => MobileProfileVisibility::apply($profile, $request));
+            }
             $this->applyStatus($query, $filters['status'] ?? null);
 
             if (! empty($filters['q'])) {
@@ -57,6 +62,7 @@ class InterestController extends CandidateController
         } catch (Throwable $e) {
             $this->rethrowClientError($e);
             report($e);
+
             return response()->json(['success' => false, 'message' => 'Unable to load received interests right now.'], 500);
         }
     }
@@ -75,6 +81,9 @@ class InterestController extends CandidateController
 
             $query = UserInterest::with($this->interestRelations('sent'))
                 ->where('user_id', $user->id);
+            if (MobileProfileVisibility::mode($request) !== 'both') {
+                $query->whereHas('profile', fn ($profile) => MobileProfileVisibility::apply($profile, $request));
+            }
 
             if (! empty($filters['q'])) {
                 $term = '%'.trim($filters['q']).'%';
@@ -152,6 +161,7 @@ class InterestController extends CandidateController
                     'message' => 'This profile is no longer available.',
                 ], 404);
             }
+            abort_unless(MobileProfileVisibility::allows($profile, $request), 404, 'This profile is no longer available.');
 
             if ($profile->id === $me->id) {
                 return response()->json([
@@ -167,6 +177,8 @@ class InterestController extends CandidateController
                 ], 422);
             }
 
+            // Serialize requests by sender so concurrent clients cannot create duplicates.
+            User::whereKey($user->id)->lockForUpdate()->first();
             $existing = UserInterest::where('user_id', $user->id)
                 ->where('profile_id', $profile->id)
                 ->first();
@@ -240,12 +252,16 @@ class InterestController extends CandidateController
             $interest = UserInterest::with(['user.profile', 'profile'])
                 ->where('id', $id)
                 ->where('profile_id', $me?->id)
+                ->lockForUpdate()
                 ->first();
 
             if (! $interest) {
                 return response()->json(['success' => false, 'message' => 'Interest not found.'], 404);
             }
 
+            if ($request->is('api/v1/mobile/*')) {
+                abort_unless(strtolower($interest->status) === 'pending', 409, 'This interest has already been answered.');
+            }
             $status = $request->validated('status') === 'declined' ? 'rejected' : $request->validated('status');
             $interest->status = $status;
             $interest->save();
@@ -265,6 +281,7 @@ class InterestController extends CandidateController
         } catch (Throwable $e) {
             $this->rethrowClientError($e);
             report($e);
+
             return response()->json(['success' => false, 'message' => 'Unable to update the interest right now.'], 500);
         }
     }

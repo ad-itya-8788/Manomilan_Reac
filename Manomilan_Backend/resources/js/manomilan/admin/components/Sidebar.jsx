@@ -15,6 +15,7 @@ import {
   LogOut,
   Printer,
   Settings,
+  Smartphone,
   ShieldAlert,
   Ticket,
   UserPlus,
@@ -50,6 +51,7 @@ const ICONS = {
   "/admin/report": FileText,
   "/admin/software-tickets": Ticket,
   "/admin/system-management": Settings,
+  "/admin/application-management": Smartphone,
   "/admin/database-master": Database,
 };
 
@@ -72,15 +74,17 @@ const ICON_COLORS = {
   "/admin/report": "#6366f1",
   "/admin/software-tickets": "#0891b2",
   "/admin/system-management": "#0f766e",
+  "/admin/application-management": "#880e4f",
   "/admin/database-master": "#be123c",
 };
 
 export default function Sidebar({ currentPath, onNavigate }) {
   const access = useContext(AdminPermissionContext);
-  const items = [...menuItems, SYSTEM_MANAGEMENT];
+  const items = [...menuItems, SYSTEM_MANAGEMENT, {label:"Application Management", path:"/admin/application-management",requiresSuperAdmin:true}];
   const visibleItems = items.filter((item) =>
-    (!item.requiresSuperAdmin || access?.is_super_admin)
-    && hasModulePermission(access, "view", item.path)
+    item.requiresSuperAdmin
+      ? access?.is_super_admin
+      : hasModulePermission(access, "view", item.path)
   );
   const activePath = visibleItems.reduce((active, item) => {
     const matches =

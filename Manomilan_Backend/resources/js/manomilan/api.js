@@ -1,6 +1,8 @@
 import axios from "axios";
 
-const API_URL = "/api";
+// Public registration links may be served beneath an Apache project directory.
+const registrationRoot = window.location.pathname.match(/^(\/[\w/-]+\/public)\/(?:workshop|melava)-registration\/?$/)?.[1];
+const API_URL = (registrationRoot || "") + "/api";
 
 const SESSION_KEY = "auth";
 const CANDIDATE_SESSION_KEY = "candidateAuth";
@@ -135,6 +137,10 @@ export function apiMediaUrl(value) {
   try {
     const parsedUrl = new URL(mediaPath, apiOrigin);
     let path = parsedUrl.pathname;
+    if (registrationRoot && /^\/(?:website|img|storage|uploads)\//.test(path) &&
+        (parsedUrl.origin === apiOrigin || path.startsWith('/storage/'))) {
+      return apiOrigin + registrationRoot + path + parsedUrl.search;
+    }
 
     if (/^https?:/i.test(mediaPath)
       && !/^\/(?:storage|uploads|candidate|profile_photos|additional_photos)\//i.test(path)
@@ -217,6 +223,7 @@ const clearAdminGetCache = () => {
 export function clearPrivateRequestState() {
   cacheSessionToken = getToken();
   clearAdminGetCache();
+  window.dispatchEvent(new Event("auth:session-changed"));
   for (let index = sessionStorage.length - 1; index >= 0; index -= 1) {
     const key = sessionStorage.key(index);
     if (key && /^(?:candidate_dashboard_cache(?:$|:)|candidate_query_cache:|candidate_feed_cache:)/.test(key)) {

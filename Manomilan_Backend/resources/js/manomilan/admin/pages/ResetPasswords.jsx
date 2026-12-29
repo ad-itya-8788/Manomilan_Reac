@@ -17,8 +17,8 @@ const loadUsers = ({ query, gender, status, page }) => {
   return request(`/admin/users?${params}`);
 };
 
-const resetPassword = (id) =>
-  request(`/admin/users/${id}/reset-password`, { method: "POST" });
+const resetPassword = (id, administrator_password) =>
+  request(`/admin/users/${id}/reset-password`, { method: "POST", body: { administrator_password } });
 
 export default function ResetPasswords() {
   const canResetPassword = useAdminPermission("edit", "/admin/reset-passwords");
@@ -33,6 +33,7 @@ export default function ResetPasswords() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState(null);
+  const [administratorPassword, setAdministratorPassword] = useState("");
   const [credential, setCredential] = useState(null);
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
@@ -69,16 +70,17 @@ export default function ResetPasswords() {
     setError("");
     setNotice("");
     try {
-      const response = await resetPassword(selected.id);
+      const response = await resetPassword(selected.id, administratorPassword);
       setCredential({
         ...selected,
-        password: response?.data?.default_password,
+        password: response?.data?.temporary_password,
       });
       setSelected(null);
-      if (!response?.data?.default_password) {
-        setError("The password was reset, but the default password was not returned. Contact support before sharing credentials.");
+      setAdministratorPassword("");
+      if (!response?.data?.temporary_password) {
+        setError("The password was reset, but the temporary password was not returned. Contact support before sharing credentials.");
       } else {
-        setNotice(response.message || "The default password was assigned. The account holder must change it after signing in.");
+        setNotice(response.message || "The temporary password was assigned. The account holder must change it after signing in.");
       }
       await load();
     } catch (requestError) {
@@ -114,12 +116,12 @@ export default function ResetPasswords() {
         <div className="ui-head">
           <div>
             <h1>Reset Passwords</h1>
-            <p>Reset an account to the default password. The user must change it after signing in.</p>
+            <p>Reset an account to the temporary password. The user must change it after signing in.</p>
           </div>
         </div>
 
         <div className="ui-alert success">
-          Reset accounts receive the default password and are required to choose a new password before continuing.
+          Reset accounts receive the temporary password and are required to choose a new password before continuing.
         </div>
 
         <AdminStats items={statItems} loading={loading && !stats} label="User account statistics" />
@@ -248,12 +250,13 @@ export default function ResetPasswords() {
         {selected ? (
           <div className="rp-modal" onClick={() => !busy && setSelected(null)}>
             <section className="rp-dialog" role="alertdialog" aria-modal="true" aria-labelledby="rp-confirm-title" onClick={(event) => event.stopPropagation()}>
-              <h2 id="rp-confirm-title">Set the default password?</h2>
+              <h2 id="rp-confirm-title">Generate a temporary password?</h2>
+              <label>Confirm your administrator password<input type="password" autoComplete="current-password" value={administratorPassword} onChange={event => setAdministratorPassword(event.target.value)} /></label>
               <p>This changes the sign-in password for <strong>{selected.name || selected.username}</strong>.</p>
               <div className="rp-dialog-actions">
                 <button type="button" className="rp-secondary" onClick={() => setSelected(null)} disabled={busy}>Cancel</button>
-                <button type="button" className="rp-reset-button" onClick={handleReset} disabled={busy}>
-                  <KeyRound size={15} /> {busy ? "Resetting…" : "Set default password"}
+                <button type="button" className="rp-reset-button" onClick={handleReset} disabled={busy || !administratorPassword}>
+                  <KeyRound size={15} /> {busy ? "Resetting…" : "Set temporary password"}
                 </button>
               </div>
             </section>

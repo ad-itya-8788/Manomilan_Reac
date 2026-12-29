@@ -1,0 +1,196 @@
+/* Public homepage refinements. Reuse the existing maroon, cream and gold theme. */
+.mm-home {
+  --home-border: 1px solid rgba(139, 0, 56, 0.12);
+  --home-shadow: 0 6px 24px rgba(74, 16, 39, 0.06);
+  padding-bottom: 0;
+}
+
+.mm-home .site-container {
+  width: 100%;
+  max-width: 1400px;
+  padding-inline: clamp(1rem, 4vw, 3rem);
+}
+
+.mm-home :is(a, button):focus-visible {
+  outline: 3px solid var(--mm-maroon);
+  outline-offset: 4px;
+}
+
+.mm-home .mmh-hero {
+  padding-block: clamp(2rem, 4vw, 4rem);
+}
+
+.mm-home .mmh-hero-grid {
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.65fr) minmax(0, 1fr);
+  gap: clamp(1.25rem, 2.5vw, 2.5rem);
+}
+
+.mm-home .mmh-hero-grid > * { min-width: 0; }
+
+.mm-home .mmh-hero-title {
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.mm-home .mmh-hero-title-line { font-size: clamp(1.8rem, 2.7vw, 2.6rem); }
+.mm-home .mmh-hero-title-line--accent { font-size: clamp(2rem, 3.2vw, 3rem); }
+
+.mm-home .mmh-hero-actions {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+  margin-top: 1.4rem;
+}
+
+.mm-home .mmh-action-card {
+  padding: 0.85rem;
+  gap: 0.65rem;
+  border: var(--home-border);
+  border-radius: 16px;
+  box-shadow: var(--home-shadow);
+}
+
+.mm-home .mmh-action-card .mmh-btn {
+  min-height: 48px;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  box-shadow: none;
+}
+
+.mm-home .mmh-fee { font-size: 0.87rem; }
+.mm-home .mmh-fee small { line-height: 1.55; }
+
+.mm-home .mmh-hero-right {
+  padding: 1rem;
+  border: var(--home-border);
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.65);
+  box-shadow: var(--home-shadow);
+}
+
+.mm-home .mmh-reels { gap: 0.8rem; }
+.mm-home .mmh-reel-caption { font-size: 0.65rem; letter-spacing: 0.05em; }
+.mm-home .reel.mmh-reel { border-radius: 16px; box-shadow: var(--home-shadow); }
+.mm-home .mmh-reel .reel-track { overflow-x: auto; scrollbar-width: none; }
+.mm-home .mmh-reel .reel-track::-webkit-scrollbar { display: none; }
+.mm-home .mmh-reel .reel-slide { scroll-snap-align: start; }
+.mm-home .mmh-media-note { font-size: 0.72rem; line-height: 1.5; }
+
+.mm-home .mmh-reel-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--mm-maroon);
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.mm-home .mmh-reel-controls button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  height: 36px;
+  border: var(--home-border);
+  border-radius: 50%;
+  background: var(--mm-white);
+}
+
+.mm-home .mmh-reel-controls button:hover {
+  background: var(--mm-blush);
+}
+
+.mm-home :is(.why, .committee, .gallery, .mmh-stories) {
+  padding-block: clamp(3rem, 6vw, 5rem);
+}
+
+.mm-home .mmh-sec-title {
+  max-width: 30ch;
+  margin-inline: auto;
+  text-wrap: balance;
+  line-height: 1.3;
+}
+
+.mm-home .mmh-sec-sub {
+  max-width: 60ch;
+  margin: 0 auto 2rem;
+  text-align: center;
+  font-size: 1rem;
+}
+
+.mm-home .why-card {
+  padding: 1.75rem;
+  border: var(--home-border);
+  border-radius: 18px;
+  box-shadow: var(--home-shadow);
+  text-align: left;
+}
+
+.mm-home .why-icon { margin: 0 0 1.25rem; width: 4rem; height: 4rem; }
+.mm-home .why-card h3 { margin-bottom: 0.75rem; text-wrap: balance; }
+.mm-home .why-card p { line-height: 1.8; }
+.mm-home .mmh-story-card { border: var(--home-border); box-shadow: var(--home-shadow); }
+.mm-home .mmh-story-names { overflow-wrap: anywhere; }
+.mm-home .mmh-story-link { min-height: 44px; }
+
+.mm-home .gallery .tile {
+  aspect-ratio: 4 / 3;
+  border-radius: 16px;
+  box-shadow: var(--home-shadow);
+}
+
+.mm-home .gallery .tile img { min-height: 0; }
+.mm-home .melava-event-banner { gap: 1.5rem; padding: clamp(1.25rem, 3vw, 2rem); }
+.mm-home .melava-event-banner > div { min-width: 0; }
+.mm-home .melava-event-banner p { max-width: 65ch; line-height: 1.75; }
+.mm-home .melava-banner-kicker { white-space: normal; overflow-wrap: anywhere; }
+.mm-home .melava-banner-btn { min-height: 48px; white-space: normal; }
+.mm-home .mm-form-links { padding: 1.25rem; gap: 0.75rem; }
+.mm-home .mm-form-links button { min-height: 44px; }
+
+@media (min-width: 768px) and (max-width: 1199px) {
+  .mm-home .mmh-hero-grid {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .mm-home .mmh-hero-left { grid-row: span 2; align-items: flex-start; text-align: left; }
+  .mm-home .mmh-hero-center { grid-column: 2; }
+  .mm-home .mmh-hero-right { grid-column: 2; }
+  .mm-home .mmh-hero-logo-wrap { width: 180px; }
+}
+
+@media (max-width: 1199px) {
+  .mm-home .mmh-reels { flex-direction: row; align-items: stretch; }
+  .mm-home .mmh-reel-frame { width: auto; max-width: 230px; }
+  .mm-home .reel.mmh-reel { aspect-ratio: 9 / 14; max-height: none; }
+}
+
+@media (max-width: 767px) {
+  .mm-home .mmh-hero-grid { grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
+  .mm-home .mmh-hero-left { align-items: center; text-align: center; }
+  .mm-home .mmh-hero-title-line { font-size: clamp(1.6rem, 7vw, 2.4rem); }
+  .mm-home .mmh-hero-title-line--accent { font-size: clamp(1.85rem, 8vw, 2.8rem); }
+  .mm-home .mmh-hero-actions { max-width: 480px; }
+  .mm-home .mmh-hero-center { gap: 0.3rem; }
+  .mm-home .mmh-hero-logo-wrap { width: 180px; }
+  .mm-home .mmh-hero-right { width: 100%; max-width: 480px; margin-inline: auto; padding: 1rem 0.75rem; }
+  .mm-home .mmh-reel-controls button { flex-basis: 40px; height: 40px; }
+  .mm-home .mmh-sec-sub { margin-bottom: 1.5rem; font-size: 0.94rem; }
+  .mm-home .why-card { padding: 1.4rem; }
+  .mm-home .melava-event-banner { flex-direction: column; align-items: stretch; }
+  .mm-home .melava-banner-actions { width: 100%; min-width: 0; }
+  .mm-home .melava-banner-btn { width: 100%; }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .mm-home .lift:hover { transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-home *, .mm-home *::before, .mm-home *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .mm-home .marquee-container { overflow-x: auto; }
+  .mm-home .marquee-container::before, .mm-home .marquee-container::after { display: none; }
+  .mm-home .lift:hover { transform: none; }
+}

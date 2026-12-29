@@ -10,12 +10,13 @@ $application = function () {
     return Inertia::render('Manomilan');
 };
 
+Route::get('/uploads/{feature}/{name}', [\App\Services\UploadStorage::class, 'legacyFile'])
+    ->where('feature', 'workshop_payments|payment_screenshots|success_stories')
+    ->where('name', '[A-Za-z0-9_-]+\.[A-Za-z0-9]+');
+
 Route::get('/login', $application)->middleware(HandleInertiaRequests::class)->name('login');
 
-Route::get('/{removedHelpPath}', fn () => abort(404))
-    ->where('removedHelpPath', '(?:help|(?:admin|candidate)/chat)(?:/.*)?');
-
 Route::get('/{page?}', $application)
-    ->where('page', '(?!(?:api|build|storage|uploads|website|img|stories|biodata-templates)(?:/|$))[^.]*')
+    ->where('page', '(?!(?:help|(?:admin|candidate)/chat|api|build|storage|uploads|website|img|stories|biodata-templates)(?:/|$))[^.]*')
     ->middleware(HandleInertiaRequests::class)
     ->name('manomilan');

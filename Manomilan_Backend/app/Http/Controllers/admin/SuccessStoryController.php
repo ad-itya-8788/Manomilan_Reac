@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\admin;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\SuccessStory;
@@ -127,29 +129,25 @@ class SuccessStoryController extends Controller
         // Handle file uploads
         if ($request->hasFile('groom_photo')) {
             $groomPhoto = $request->file('groom_photo');
-            $groomPhotoName = time() . '_groom_' . $groomPhoto->getClientOriginalName();
-            $groomPhoto->move(public_path('uploads/success_stories'), $groomPhotoName);
+            $groomPhotoName = UploadStorage::legacy($groomPhoto, 'success_stories');
             $data['groom_photo'] = 'uploads/success_stories/' . $groomPhotoName;
         }
 
         if ($request->hasFile('bride_photo')) {
             $bridePhoto = $request->file('bride_photo');
-            $bridePhotoName = time() . '_bride_' . $bridePhoto->getClientOriginalName();
-            $bridePhoto->move(public_path('uploads/success_stories'), $bridePhotoName);
+            $bridePhotoName = UploadStorage::legacy($bridePhoto, 'success_stories');
             $data['bride_photo'] = 'uploads/success_stories/' . $bridePhotoName;
         }
 
         if ($request->hasFile('couple_photo')) {
             $couplePhoto = $request->file('couple_photo');
-            $couplePhotoName = time() . '_couple_' . $couplePhoto->getClientOriginalName();
-            $couplePhoto->move(public_path('uploads/success_stories'), $couplePhotoName);
+            $couplePhotoName = UploadStorage::legacy($couplePhoto, 'success_stories');
             $data['couple_photo'] = 'uploads/success_stories/' . $couplePhotoName;
         }
 
         if ($request->hasFile('wedding_photo')) {
             $weddingPhoto = $request->file('wedding_photo');
-            $weddingPhotoName = time() . '_wedding_' . $weddingPhoto->getClientOriginalName();
-            $weddingPhoto->move(public_path('uploads/success_stories'), $weddingPhotoName);
+            $weddingPhotoName = UploadStorage::legacy($weddingPhoto, 'success_stories');
             $data['wedding_photo'] = 'uploads/success_stories/' . $weddingPhotoName;
         }
 
@@ -265,75 +263,50 @@ class SuccessStoryController extends Controller
 
         // Handle file removals
         if ($request->has('remove_groom_photo') && $story->groom_photo) {
-            if (file_exists(public_path($story->groom_photo))) {
-                unlink(public_path($story->groom_photo));
-            }
             $data['groom_photo'] = null;
         }
 
         if ($request->has('remove_bride_photo') && $story->bride_photo) {
-            if (file_exists(public_path($story->bride_photo))) {
-                unlink(public_path($story->bride_photo));
-            }
             $data['bride_photo'] = null;
         }
 
         if ($request->has('remove_couple_photo') && $story->couple_photo) {
-            if (file_exists(public_path($story->couple_photo))) {
-                unlink(public_path($story->couple_photo));
-            }
             $data['couple_photo'] = null;
         }
 
         if ($request->has('remove_wedding_photo') && $story->wedding_photo) {
-            if (file_exists(public_path($story->wedding_photo))) {
-                unlink(public_path($story->wedding_photo));
-            }
             $data['wedding_photo'] = null;
         }
 
         // Handle file uploads
         if ($request->hasFile('groom_photo')) {
-            if ($story->groom_photo && file_exists(public_path($story->groom_photo))) {
-                unlink(public_path($story->groom_photo));
-            }
             $groomPhoto = $request->file('groom_photo');
-            $groomPhotoName = time() . '_groom_' . $groomPhoto->getClientOriginalName();
-            $groomPhoto->move(public_path('uploads/success_stories'), $groomPhotoName);
+            $groomPhotoName = UploadStorage::legacy($groomPhoto, 'success_stories');
             $data['groom_photo'] = 'uploads/success_stories/' . $groomPhotoName;
         }
 
         if ($request->hasFile('bride_photo')) {
-            if ($story->bride_photo && file_exists(public_path($story->bride_photo))) {
-                unlink(public_path($story->bride_photo));
-            }
             $bridePhoto = $request->file('bride_photo');
-            $bridePhotoName = time() . '_bride_' . $bridePhoto->getClientOriginalName();
-            $bridePhoto->move(public_path('uploads/success_stories'), $bridePhotoName);
+            $bridePhotoName = UploadStorage::legacy($bridePhoto, 'success_stories');
             $data['bride_photo'] = 'uploads/success_stories/' . $bridePhotoName;
         }
 
         if ($request->hasFile('couple_photo')) {
-            if ($story->couple_photo && file_exists(public_path($story->couple_photo))) {
-                unlink(public_path($story->couple_photo));
-            }
             $couplePhoto = $request->file('couple_photo');
-            $couplePhotoName = time() . '_couple_' . $couplePhoto->getClientOriginalName();
-            $couplePhoto->move(public_path('uploads/success_stories'), $couplePhotoName);
+            $couplePhotoName = UploadStorage::legacy($couplePhoto, 'success_stories');
             $data['couple_photo'] = 'uploads/success_stories/' . $couplePhotoName;
         }
 
         if ($request->hasFile('wedding_photo')) {
-            if ($story->wedding_photo && file_exists(public_path($story->wedding_photo))) {
-                unlink(public_path($story->wedding_photo));
-            }
             $weddingPhoto = $request->file('wedding_photo');
-            $weddingPhotoName = time() . '_wedding_' . $weddingPhoto->getClientOriginalName();
-            $weddingPhoto->move(public_path('uploads/success_stories'), $weddingPhotoName);
+            $weddingPhotoName = UploadStorage::legacy($weddingPhoto, 'success_stories');
             $data['wedding_photo'] = 'uploads/success_stories/' . $weddingPhotoName;
         }
 
-        $story->update($data);
+        $oldPhotos = array_intersect_key($story->only(['groom_photo', 'bride_photo', 'couple_photo', 'wedding_photo']), $data);
+        if ($story->update($data)) {
+            $this->removePhotos($oldPhotos);
+        }
 
         return redirect()->route('successStories.index')->with('success', 'Success story updated successfully!');
         } catch (\Throwable $e) {
@@ -363,20 +336,9 @@ class SuccessStoryController extends Controller
         $story = SuccessStory::findOrFail($id);
 
         // Delete associated photos
-        if ($story->groom_photo && file_exists(public_path($story->groom_photo))) {
-            unlink(public_path($story->groom_photo));
+        if ($story->delete()) {
+            $this->removePhotos($story->only(['groom_photo', 'bride_photo', 'couple_photo', 'wedding_photo']));
         }
-        if ($story->bride_photo && file_exists(public_path($story->bride_photo))) {
-            unlink(public_path($story->bride_photo));
-        }
-        if ($story->couple_photo && file_exists(public_path($story->couple_photo))) {
-            unlink(public_path($story->couple_photo));
-        }
-        if ($story->wedding_photo && file_exists(public_path($story->wedding_photo))) {
-            unlink(public_path($story->wedding_photo));
-        }
-
-        $story->delete();
 
         return redirect()->route('successStories.index')->with('success', 'Success story deleted successfully!');
         } catch (\Throwable $e) {
@@ -450,6 +412,16 @@ class SuccessStoryController extends Controller
                 'success' => false,
                 'message' => 'Something went wrong. Please try again later.',
             ], 500);
+        }
+    }
+
+    private function removePhotos(array $paths): void
+    {
+        foreach (array_filter($paths) as $path) {
+            if (dirname($path) === 'uploads/success_stories') {
+                \Illuminate\Support\Facades\DB::afterCommit(fn () =>
+                    \Illuminate\Support\Facades\Storage::disk('public')->delete('success_stories/'.basename($path)));
+            }
         }
     }
 }

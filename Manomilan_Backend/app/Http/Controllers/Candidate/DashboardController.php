@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Candidate;
 use App\Models\CandidateNotification;
 use App\Profile;
 use App\ProfileVisitor;
+use App\Support\MobileProfileVisibility;
 use App\UserInterest;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -17,10 +18,7 @@ class DashboardController extends CandidateController
         try {
             $user = $this->candidate($request);
             $profile = $user->profile()->with('preference')->first();
-            if ($profile) {
-                $profile->calculateCompletionPercentage();
-            }
-            $preference = $profile?->preference;
+            $report = $profile?->completionReport();
 
             $stats = [
                 'profile_completion' => $profile ? (int) $profile->profile_completion : 0,
@@ -29,23 +27,26 @@ class DashboardController extends CandidateController
                 'interests_sent' => 0,
             ];
 
-            $missing = [];
+            $missing = ['Create profile'];
 
             if ($profile) {
                 $stats['profile_views'] = ProfileVisitor::where('profile_id', $profile->id)
                     ->distinct('visitor_id')
                     ->count('visitor_id');
-                $stats['matches_available'] = Profile::query()
+                $matches = Profile::query()
                     ->where('groomorbride', $this->profileGender($profile) === 'groom' ? 'Bride' : 'Groom')
                     ->where('status', 'active')
-                    ->where('id', '!=', $profile->id)
-                    ->count();
+                    ->where('id', '!=', $profile->id);
+                MobileProfileVisibility::apply($matches, $request);
+                $stats['matches_available'] = $matches->count();
                 $stats['interests_sent'] = UserInterest::where('user_id', $user->id)->count();
 
-                $missing = $this->completionGaps($profile, $preference);
+                $missing = collect($report['sections'])
+                    ->reject(fn ($section) => $section['complete'])
+                    ->keys()->map(fn ($id) => ucfirst(str_replace('-', ' ', $id)))->all();
             }
 
-            $recentNotifications = CandidateNotification::where('user_id', $user->id)
+            $recentNotifications = app(NotificationController::class)->inbox($user->id)
                 ->latest()
                 ->limit(5)
                 ->get(['id', 'type', 'title', 'message', 'read_at', 'created_at'])
@@ -53,7 +54,7 @@ class DashboardController extends CandidateController
                     'id' => $notification->id,
                     'type' => $notification->type,
                     'title' => $notification->title,
-                    'message' => $notification->message,
+                    'message' => request()->is('api/v1/mobile/*') && str_starts_with($notification->type,'interest_') ? $notification->title : $notification->message,
                     'read' => $notification->read_at !== null,
                     'created_at' => optional($notification->created_at)->toIso8601String(),
                 ]);
@@ -104,25 +105,5 @@ class DashboardController extends CandidateController
             ],
             'preference' => $this->presentPreference($profile->preference),
         ];
-    }
-
-    private function completionGaps(Profile $profile, $preference): array
-    {
-        $checks = [
-            ['label' => 'Profile photo', 'done' => filled($profile->profilePhoto)],
-            ['label' => 'About you', 'done' => filled($profile->knowAboutMyself)],
-            ['label' => 'Education details', 'done' => filled($profile->education) && filled($profile->degreeDiplomaName1)],
-            ['label' => 'Career details', 'done' => filled($profile->profession) && filled($profile->organisationWorkingIn)],
-            ['label' => 'Family details', 'done' => filled($profile->fathersName) && filled($profile->mothersName)],
-            ['label' => 'Contact address', 'done' => filled($profile->address) || filled($profile->permanent_address)],
-            ['label' => 'Partner preferences', 'done' => $preference !== null],
-            ['label' => 'Identity documents', 'done' => filled($profile->identificationProof) || filled($profile->birthDateProof)],
-        ];
-
-        return collect($checks)
-            ->reject(fn (array $check) => $check['done'])
-            ->pluck('label')
-            ->values()
-            ->all();
     }
 }

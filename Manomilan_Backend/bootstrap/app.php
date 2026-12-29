@@ -40,6 +40,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'candidate.profile.complete' => \App\Http\Middleware\EnsureCandidateProfileComplete::class,
         ]);
         $middleware->appendToGroup('api', [
+            \App\Http\Middleware\AuditAccessDenials::class,
             DatabaseTransaction::class,
         ]);
         $middleware->redirectGuestsTo(

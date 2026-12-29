@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Services\UploadStorage;
+
 use App\Http\Controllers\Controller;
 use App\Support\AuditLogger;
 use App\Support\WebsiteSettingsService;
@@ -102,7 +104,7 @@ class WebsiteManagementController extends Controller
                 ]);
             }
             foreach ($newImageFiles as $imageFile) {
-                $path = $imageFile->store('website-upcoming-events', 'public');
+                $path = UploadStorage::store($imageFile, 'website-upcoming-events');
                 if (! is_string($path) || $path === '') {
                     throw new \RuntimeException('Unable to store an Upcoming Events image.');
                 }
@@ -134,9 +136,13 @@ class WebsiteManagementController extends Controller
             $old = $settings->only(array_values($columnMap));
 
             DB::transaction(function () use ($settings, $attributes) {
-                $settings->fill($attributes)->save();
+                $settings->fill($attributes)->saveOrFail();
             });
 
+            $obsolete = array_values(array_diff($currentImages, $retainedImages));
+            if ($obsolete) {
+                DB::afterCommit(fn () => \Illuminate\Support\Facades\Storage::disk('public')->delete($obsolete));
+            }
             DB::afterCommit(fn () => $this->settings->forget());
             $this->auditLogger->log(
                 $request->user(),

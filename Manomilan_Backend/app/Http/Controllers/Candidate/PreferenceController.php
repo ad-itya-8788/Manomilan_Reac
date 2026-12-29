@@ -43,10 +43,12 @@ class PreferenceController extends CandidateController
                 $request->validated()
             );
 
+            $completion = null;
             $profile = $user->profile;
             if ($profile) {
                 try {
-                    $profile->calculateCompletionPercentage();
+                    $profile->setRelation('user', $user->setRelation('preference', $preference));
+                    $completion = $profile->completionReport();
                 } catch (Throwable $e) {
                     report($e);
                 }
@@ -71,6 +73,8 @@ class PreferenceController extends CandidateController
                 'message' => 'Partner preferences saved successfully.',
                 'data' => [
                     'preference' => $this->presentPreference($preference->fresh()),
+                    'profile_completion' => $completion['percentage'] ?? null,
+                    'completion_sections' => $completion['sections'] ?? null,
                 ],
             ]);
         } catch (Throwable $e) {
